@@ -4,7 +4,7 @@ A shared app directory for staff who sign in through Cloudflare Access. Search b
 
 ## Manage the directory
 
-In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. **Save draft** keeps the current staff card intact. **Publish** makes the reviewed card available to all signed-in staff. **Manage apps** lists both drafts and published apps. **Unpublish** removes a card from the directory and keeps its draft and publication history.
+In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. **Save draft** keeps the current staff card intact. In **Manage apps**, use **Publish** to make a saved card available to all signed-in staff, and **Unpublish** to hide it while keeping its draft and publication history.
 
 **Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.
 

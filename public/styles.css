@@ -176,4 +176,6 @@ textarea { resize: vertical; }
 
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #managed-apps small { display: block; margin-top: 3px; }
+#managed-apps .publication { display: inline-block; padding: 2px 7px; border-radius: 5px; background: var(--canvas); }
+#managed-apps .publication[data-published="true"] { background: var(--operations-bg); color: var(--operations-fg); }
 #manual { margin-top: 6px; padding-left: 0; }

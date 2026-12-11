@@ -381,18 +381,22 @@ draft.addEventListener('submit', (event) => {
   saveApp('publish');
 });
 
-async function loadManagedApps() {
+async function loadManagedApps(message = '', focusId = null) {
   const status = $('#manage-status');
   const list = $('#managed-apps');
   status.textContent = 'Loading apps…';
   list.replaceChildren();
   try {
     const apps = await api('admin/apps');
-    status.textContent = apps.length ? '' : 'No apps have been added yet.';
+    status.textContent = apps.length ? message : 'No apps have been added yet.';
     for (const app of apps) {
       const row = make('li');
-      const label = make('div', app.title || new URL(app.url).hostname);
-      label.append(make('small', app.published ? (app.dirty ? 'Published · draft changes' : 'Published') : 'Draft'));
+      const name = app.title || new URL(app.url).hostname;
+      const label = make('div', name);
+      const state = app.published ? (app.dirty ? 'Published · draft changes' : 'Published') : 'Unpublished';
+      const publication = make('small', state, 'publication');
+      publication.dataset.published = String(app.published);
+      label.append(publication);
       const actions = make('div', '', 'row-actions');
       const edit = make('button', 'Edit', 'secondary');
       edit.addEventListener('click', () => {
@@ -400,24 +404,36 @@ async function loadManagedApps() {
         openDraft(app);
         show('add', true);
       });
-      actions.append(edit);
-      if (app.published) {
-        const unpublish = make('button', 'Unpublish', 'subtle');
-        unpublish.addEventListener('click', async () => {
-          if (!confirm('Remove ' + (app.title || app.url) + ' from the staff directory? Its draft will be kept.')) return;
-          unpublish.disabled = true;
-          try {
-            await api('admin/unpublish', { id: app.id, version: app.version });
-            await Promise.all([loadDirectory(), loadManagedApps()]);
-          } catch (error) {
-            status.textContent = error.message;
-            unpublish.disabled = false;
-          }
-        });
-        actions.append(unpublish);
+      const action = app.published ? 'Unpublish' : 'Publish';
+      const toggle = make('button', action, app.published ? 'subtle' : 'primary');
+      toggle.setAttribute('aria-label', action + ' ' + name);
+      toggle.disabled = !app.published && !app.title;
+      if (toggle.disabled) {
+        const hint = make('small', 'Add a name to publish.');
+        hint.id = 'publish-hint-' + app.id;
+        toggle.setAttribute('aria-describedby', hint.id);
+        label.append(hint);
       }
+      toggle.addEventListener('click', async () => {
+        if (app.published && !confirm('Remove ' + name + ' from the staff directory? Its draft will be kept.')) return;
+        toggle.disabled = true;
+        edit.disabled = true;
+        try {
+          await api('admin/' + action.toLowerCase(), { id: app.id, version: app.version });
+          const message = app.published
+            ? name + ' is now hidden from staff.'
+            : name + ' is now visible to staff.';
+          await Promise.all([loadDirectory(), loadManagedApps(message, app.id)]);
+        } catch (error) {
+          status.textContent = error.message;
+          toggle.disabled = false;
+          edit.disabled = false;
+        }
+      });
+      actions.append(edit, toggle);
       row.append(label, actions);
       list.append(row);
+      if (focusId === app.id && view === 'manage') (toggle.disabled ? edit : toggle).focus();
     }
   } catch (error) {
     status.textContent = error.message;

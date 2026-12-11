@@ -111,9 +111,15 @@ test('routes enforce access and persist drafts, publications and delegated admin
   } finally {
     secondConnection.close();
   }
-  assert.equal((await post('unpublish', { id: revised.id, version: revised.version })).status, 200);
+  const unpublished = await (await post('unpublish', { id: revised.id, version: revised.version })).json();
+  assert.equal(unpublished.published, false);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+  assert.equal((await post('publish', { id: revised.id, version: revised.version })).status, 409);
+  const republished = await (await post('publish', { id: unpublished.id, version: unpublished.version })).json();
+  assert.equal(republished.published, true);
+  assert.equal((await (await get('/api/apps', 'delegate')).json())[0].title, 'Updated draft');
   assert.equal((await post('revoke', { email: delegate })).status, 200);
+  assert.equal((await post('unpublish', { id: republished.id, version: republished.version }, { token: 'delegate' })).status, 403);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
 });
 
