@@ -60,6 +60,7 @@ prefersDark.addEventListener('change', renderTheme);
 renderTheme();
 
 const favoriteUrls = new Set(read('favorites', []));
+const appNameOrder = new Intl.Collator('en-CA', { numeric: true, sensitivity: 'base' });
 let published = [];
 let directoryMessage = 'Loading apps…';
 let view = 'directory';
@@ -239,6 +240,7 @@ async function api(path, body) {
 async function loadDirectory() {
   try {
     published = await api('apps');
+    published.sort((first, second) => appNameOrder.compare(first.title, second.title));
     directoryMessage = '';
   } catch (error) {
     directoryMessage = error.message;
