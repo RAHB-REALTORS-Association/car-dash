@@ -7,10 +7,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
       - run: docker build -t car-dash-ci .
+      - name: Check the container health probe and Access boundary
+        run: |
+          docker run -d --name car-dash-ci \
+            -e ADMIN_EMAIL=admin@example.com \
+            -e CLOUDFLARE_TEAM_DOMAIN=example.cloudflareaccess.com \
+            -e CLOUDFLARE_ACCESS_AUD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+            -e PUBLIC_BASE_URL=https://apps.example.com \
+            car-dash-ci
+          trap 'docker rm -f car-dash-ci >/dev/null' EXIT
+          for attempt in {1..15}; do
+            if [[ $(docker inspect --format '{{.State.Health.Status}}' car-dash-ci) == healthy ]]; then
+              docker exec car-dash-ci node -e "fetch('http://127.0.0.1:8080/').then(r => process.exit(r.status === 401 ? 0 : 1))"
+              exit
+            fi
+            sleep 2
+          done
+          docker logs car-dash-ci
+          exit 1
