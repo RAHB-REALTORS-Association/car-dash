@@ -67,6 +67,7 @@ let view = 'directory';
 let category = 'all';
 const search = $('#search');
 const cards = $('#cards');
+const savedCards = $('#saved-cards');
 const empty = $('#empty');
 const filterButtons = [];
 const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps' };
@@ -101,22 +102,21 @@ function card(app, preview = false) {
   top.append(mark, title);
   tile.append(top);
   if (!preview) {
+    tile.dataset.appUrl = app.url;
     const favorite = make('button', '', 'icon-button favorite');
     favorite.type = 'button';
     favorite.setAttribute('aria-label', 'Save ' + app.title);
     favorite.setAttribute('aria-pressed', String(favoriteUrls.has(app.url)));
     favorite.append(draw('star'));
     favorite.addEventListener('click', () => {
+      const neighbour = tile.nextElementSibling ?? tile.previousElementSibling;
+      const focusUrl = view === 'saved' ? neighbour?.dataset.appUrl : app.url;
       if (favoriteUrls.has(app.url)) favoriteUrls.delete(app.url);
       else favoriteUrls.add(app.url);
       store('favorites', [...favoriteUrls]);
-      favorite.setAttribute('aria-pressed', String(favoriteUrls.has(app.url)));
-      if (view === 'saved') {
-        const next = tile.nextElementSibling ?? tile.previousElementSibling;
-        renderCards();
-        const index = Array.from(cards.children).findIndex((item) => item.querySelector('h3').textContent === next?.querySelector('h3').textContent);
-        (cards.children[index]?.querySelector('.favorite') ?? search).focus();
-      }
+      renderCards();
+      const matching = [...savedCards.children, ...cards.children].find((item) => item.dataset.appUrl === focusUrl);
+      (matching?.querySelector('.favorite') ?? search).focus();
     });
     tile.append(favorite);
   }
@@ -146,7 +146,17 @@ function renderCards() {
       (category === 'all' || category === app.category) && query.every((word) => searchable.includes(word));
   });
   for (const button of filterButtons) button.setAttribute('aria-pressed', String(button.dataset.category === category));
-  cards.replaceChildren(...visible.map((app) => card(app)));
+  const saved = [];
+  const other = [];
+  for (const app of visible) {
+    const section = view === 'directory' && favoriteUrls.has(app.url) ? saved : other;
+    section.push(card(app));
+  }
+  savedCards.replaceChildren(...saved);
+  cards.replaceChildren(...other);
+  $('#saved-section').hidden = !saved.length;
+  $('#other-section').hidden = !other.length;
+  $('#other-title').hidden = !saved.length;
   $('#result-count').textContent = visible.length + (visible.length === 1 ? ' app' : ' apps');
   empty.hidden = visible.length > 0;
   empty.textContent = directoryMessage || (view === 'saved' && !favoriteUrls.size

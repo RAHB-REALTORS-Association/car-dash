@@ -56,7 +56,14 @@
           <div id="filters" class="filters" aria-label="Filter apps by category"></div>
           <p id="result-count" role="status"></p>
         </div>
-        <div class="cards" id="cards"></div>
+        <section id="saved-section" aria-labelledby="saved-title" hidden>
+          <h2 id="saved-title" class="directory-heading">Saved apps</h2>
+          <div class="cards" id="saved-cards"></div>
+        </section>
+        <div id="other-section">
+          <h2 id="other-title" class="directory-heading" hidden>Other apps</h2>
+          <div class="cards" id="cards"></div>
+        </div>
         <div class="empty" id="empty" hidden></div>
       </section>
       <section id="add" hidden>
