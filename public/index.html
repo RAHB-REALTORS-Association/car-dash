@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>App Directory · Cornerstone</title>
+  <link rel="icon" href="/assets/cornerstone-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dashboard.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <button class="backdrop" type="button" aria-label="Close navigation" hidden></button>
+  <aside id="sidebar" class="sidebar">
+    <div class="brand"><img src="/assets/cornerstone-wordmark.png" alt="Cornerstone Association of REALTORS®"></div>
+    <button class="side-close icon-button" type="button" aria-label="Close navigation" data-icon="close"></button>
+    <nav aria-label="Main navigation">
+      <div class="nav-group">
+        <button data-view="directory" data-nav><span data-icon="grid"></span>App directory</button>
+        <button data-view="saved" data-nav><span data-icon="star"></span>Saved apps</button>
+      </div>
+      <div class="nav-group" data-admin hidden>
+        <p>Administration</p>
+        <button data-view="manage" data-nav><span data-icon="grid"></span>Manage apps</button>
+        <button data-view="add" data-nav><span data-icon="plus"></span>Add an app</button>
+        <button data-view="access" data-nav><span data-icon="users"></span>Administrator access</button>
+      </div>
+    </nav>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-title">
+        <button type="button" id="menu" class="icon-button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation" data-icon="menu"></button>
+        <span id="breadcrumb">App directory</span>
+      </div>
+      <div class="mode">
+        <label for="theme"><span data-icon="contrast"></span><span class="theme-text">Appearance</span></label>
+        <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </div>
+    </header>
+    <main id="content" tabindex="-1">
+      <section id="browse">
+        <div class="intro">
+          <div class="intro-inner">
+            <h1 id="directory-title">App directory</h1>
+            <p id="directory-description">Find and open the tools you use at Cornerstone.</p>
+            <label class="search">
+              <span data-icon="search"></span><span class="sr-only">Search apps</span>
+              <input id="search" type="search" placeholder="Search by name, task, or website" autocomplete="off">
+              <kbd aria-hidden="true">/</kbd>
+            </label>
+          </div>
+        </div>
+        <div class="directory-controls">
+          <div id="filters" class="filters" aria-label="Filter apps by category"></div>
+          <p id="result-count" role="status"></p>
+        </div>
+        <div class="cards" id="cards"></div>
+        <div class="empty" id="empty" hidden></div>
+      </section>
+      <section id="add" hidden>
+        <h1 id="editor-title">Add an app</h1>
+        <p class="lede">Paste a launch URL to look up the app’s name, description, and logo.</p>
+        <div class="editor">
+          <div>
+            <form id="lookup" class="panel">
+              <label for="lookup-url">App URL</label>
+              <div class="form-line">
+                <input id="lookup-url" type="text" inputmode="url" required maxlength="2048" placeholder="https://your-app.example.com/" spellcheck="false">
+                <button class="primary" type="submit">Find app details</button>
+              </div>
+              <p id="lookup-status" class="form-status" role="status"></p>
+              <button type="button" id="manual" class="subtle">Enter details manually</button>
+            </form>
+            <form id="draft" class="panel" hidden>
+              <h2>Review details</h2>
+              <label for="app-title">App name</label>
+              <input id="app-title" required maxlength="80">
+              <label for="app-description">Description</label>
+              <textarea id="app-description" rows="3" maxlength="180" placeholder="Describe what staff can do in this app."></textarea>
+              <label for="app-category">Category</label>
+              <select id="app-category"></select>
+              <div class="logo-control">
+                <label for="app-logo">Logo override (optional)</label>
+                <input id="app-logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon">
+                <button id="reset-logo" class="subtle" type="button" hidden>Use initials</button>
+              </div>
+              <div class="actions">
+                <button class="secondary" type="button" id="save-draft">Save draft</button>
+                <button class="primary" type="submit">Publish</button>
+              </div>
+              <p id="draft-status" class="form-status" role="status"></p>
+            </form>
+          </div>
+          <aside aria-labelledby="card-preview-title">
+            <h2 id="card-preview-title">Staff card preview</h2>
+            <div id="card-preview" class="cards single"></div>
+          </aside>
+        </div>
+      </section>
+      <section id="manage" hidden>
+        <h1>Manage apps</h1>
+        <p class="lede">Review drafts and update the apps visible to staff.</p>
+        <div class="panel access-panels">
+          <p id="manage-status" class="form-status" role="status"></p>
+          <ul id="managed-apps" class="admins"></ul>
+        </div>
+      </section>
+      <section id="access" hidden>
+        <h1>Administrator access</h1>
+        <p class="lede">Designate administrators by their Cornerstone sign-in email.</p>
+        <div class="access-panels">
+          <form id="admin-form" class="panel">
+            <label for="admin-email">Sign-in email</label>
+            <div class="form-line">
+              <input type="email" id="admin-email" placeholder="name@example.com" required maxlength="254">
+              <button class="primary">Add administrator</button>
+            </div>
+            <p class="form-status" id="admin-status" role="status"></p>
+          </form>
+          <div class="panel">
+            <h2>Administrators</h2>
+            <ul class="admins" id="admins"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

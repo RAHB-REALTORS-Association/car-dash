@@ -1,0 +1,495 @@
+import { categories } from './categories.mjs';
+
+const icons = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  star: '<path d="m12 3 2.75 5.57 6.15.89-4.45 4.34 1.05 6.13L12 17.04l-5.5 2.89 1.05-6.13L3.1 9.46l6.15-.89z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  users: '<circle cx="9" cy="7" r="3"/><path d="M2 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M17 4a3 3 0 0 1 0 6m2 4a4 4 0 0 1 3 4v2"/>',
+  contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  arrow: '<path d="M7 17 17 7M7 7h10v10"/>',
+  clipboard: '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1" fill="var(--surface)"/><path d="m9 14 2 2 4-4"/>',
+  chat: '<path d="M20 11a8 8 0 0 1-8 8H4l1.5-4A8 8 0 1 1 20 11Z"/><path d="M8 11h8"/>',
+  pen: '<path d="m4 20 4-.8L20 7l-3-3L5 16l-1 4Zm11-14 3 3"/>',
+  file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 5h6m-6 4h6"/>',
+  scan: '<path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5m0-3h16"/>',
+  calendar: '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16"/>',
+  swap: '<path d="M4 8h15l-4-4m5 12H5l4 4"/>',
+  audio: '<path d="M4 13h3l2-6 4 11 3-8 1 3h3"/>',
+  link: '<path d="m10 13 4-4m-7 6-2 2a3 3 0 0 0 4 4l4-4a3 3 0 0 0 0-4m4-4 2-2a3 3 0 0 0-4-4l-4 4a3 3 0 0 0 0 4"/>',
+  lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/>',
+};
+const $ = (selector) => document.querySelector(selector);
+const make = (tag, text = '', className = '') => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+function draw(name) {
+  const span = make('span');
+  span.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
+  return span;
+}
+document.querySelectorAll('[data-icon]').forEach((element) => element.append(draw(element.dataset.icon)));
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem('car-dash-' + key)) ?? fallback; }
+  catch { return fallback; }
+}
+function store(key, value) {
+  try {
+    localStorage.setItem('car-dash-' + key, JSON.stringify(value));
+    return true;
+  } catch { return false; }
+}
+
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+const theme = $('#theme');
+theme.value = read('theme', 'system');
+function renderTheme() {
+  document.documentElement.dataset.theme = theme.value === 'system' ? (prefersDark.matches ? 'dark' : 'light') : theme.value;
+}
+theme.addEventListener('change', () => {
+  store('theme', theme.value);
+  renderTheme();
+});
+prefersDark.addEventListener('change', renderTheme);
+renderTheme();
+
+const favoriteUrls = new Set(read('favorites', []));
+let published = [];
+let directoryMessage = 'Loading apps…';
+let view = 'directory';
+let category = 'all';
+const search = $('#search');
+const cards = $('#cards');
+const empty = $('#empty');
+const filterButtons = [];
+const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps' };
+
+function card(app, preview = false) {
+  const tile = make('article', '', 'card');
+  const top = make('div', '', 'card-top');
+  const mark = make('div', '', 'app-mark');
+  mark.dataset.category = app.category;
+  const initials = app.title.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toUpperCase();
+  const fallback = () => mark.replaceChildren(app.icon ? draw(app.icon) : make('span', initials || '·'));
+  fallback();
+  if (app.logo) {
+    const image = make('img');
+    image.alt = '';
+    image.addEventListener('load', () => mark.replaceChildren(image), { once: true });
+    image.src = app.logo;
+  }
+
+  const heading = make('h3');
+  if (preview) heading.textContent = app.title || 'App name';
+  else {
+    const launch = make('a', app.title, 'launch');
+    launch.href = app.url;
+    launch.target = '_blank';
+    launch.rel = 'noopener noreferrer';
+    launch.append(make('span', ' (opens in a new tab)', 'sr-only'));
+    heading.append(launch);
+  }
+  const title = make('div');
+  title.append(heading, make('p', categories[app.category], 'category'));
+  top.append(mark, title);
+  tile.append(top);
+  if (!preview) {
+    const favorite = make('button', '', 'icon-button favorite');
+    favorite.type = 'button';
+    favorite.setAttribute('aria-label', 'Save ' + app.title);
+    favorite.setAttribute('aria-pressed', String(favoriteUrls.has(app.url)));
+    favorite.append(draw('star'));
+    favorite.addEventListener('click', () => {
+      if (favoriteUrls.has(app.url)) favoriteUrls.delete(app.url);
+      else favoriteUrls.add(app.url);
+      store('favorites', [...favoriteUrls]);
+      favorite.setAttribute('aria-pressed', String(favoriteUrls.has(app.url)));
+      if (view === 'saved') {
+        const next = tile.nextElementSibling ?? tile.previousElementSibling;
+        renderCards();
+        const index = Array.from(cards.children).findIndex((item) => item.querySelector('h3').textContent === next?.querySelector('h3').textContent);
+        (cards.children[index]?.querySelector('.favorite') ?? search).focus();
+      }
+    });
+    tile.append(favorite);
+  }
+  const foot = make('div', '', 'card-domain');
+  foot.append(make('span', app.url ? new URL(app.url).hostname : 'App website'), draw('arrow'));
+  tile.append(make('p', app.description || (preview ? 'The description will appear here.' : ''), 'card-description'), foot);
+  return tile;
+}
+
+for (const [value, label] of [['all', 'All apps'], ...Object.entries(categories)]) {
+  const filter = make('button', label);
+  filter.type = 'button';
+  filter.dataset.category = value;
+  filter.addEventListener('click', () => {
+    category = value;
+    renderCards();
+  });
+  filterButtons.push(filter);
+  $('#filters').append(filter);
+}
+
+function renderCards() {
+  const query = search.value.trim().toLowerCase().split(/\s+/);
+  const visible = published.filter((app) => {
+    const searchable = [app.title, app.description, app.url, categories[app.category]].join(' ').toLowerCase();
+    return (view !== 'saved' || favoriteUrls.has(app.url)) &&
+      (category === 'all' || category === app.category) && query.every((word) => searchable.includes(word));
+  });
+  for (const button of filterButtons) button.setAttribute('aria-pressed', String(button.dataset.category === category));
+  cards.replaceChildren(...visible.map((app) => card(app)));
+  $('#result-count').textContent = visible.length + (visible.length === 1 ? ' app' : ' apps');
+  empty.hidden = visible.length > 0;
+  empty.textContent = directoryMessage || (view === 'saved' && !favoriteUrls.size
+    ? 'Save apps with the star on each card to see them here.'
+    : published.length ? 'No apps match. Try a different search or category.' : 'The directory has no published apps yet.');
+}
+search.addEventListener('input', renderCards);
+
+const sidebar = $('#sidebar');
+const menu = $('#menu');
+const backdrop = $('.backdrop');
+function navigation(open, restoreFocus = true) {
+  sidebar.classList.toggle('open', open);
+  $('.workspace').inert = open;
+  menu.setAttribute('aria-expanded', String(open));
+  backdrop.hidden = !open;
+  if (open) $('.side-close').focus();
+  else if (restoreFocus) menu.focus();
+}
+menu.addEventListener('click', () => navigation(!sidebar.classList.contains('open')));
+$('.side-close').addEventListener('click', () => navigation(false));
+backdrop.addEventListener('click', () => navigation(false));
+matchMedia('(min-width: 801px)').addEventListener('change', () => navigation(false, false));
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && sidebar.classList.contains('open')) navigation(false);
+  if (event.key === '/' && !event.altKey && !event.ctrlKey && !event.metaKey &&
+      !event.target.closest('input, select, textarea, [contenteditable]') && !$('#browse').hidden) {
+    event.preventDefault();
+    search.focus();
+  }
+});
+
+function show(next, focus = false) {
+  view = next;
+  const browse = view === 'directory' || view === 'saved';
+  $('#browse').hidden = !browse;
+  $('#add').hidden = view !== 'add';
+  $('#access').hidden = view !== 'access';
+  $('#manage').hidden = view !== 'manage';
+  if (view === 'manage') loadManagedApps();
+  if (view === 'access') loadAdmins();
+  $('#breadcrumb').textContent = viewLabels[view];
+  document.querySelectorAll('[data-nav]').forEach((button) => {
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  if (browse) {
+    category = 'all';
+    search.value = '';
+    $('#directory-title').textContent = viewLabels[view];
+    $('#directory-description').textContent = view === 'saved' ? 'Open your saved apps.' : 'Find and open the tools you use at Cornerstone.';
+    renderCards();
+  }
+  navigation(false, false);
+  if (focus) $('#content').focus();
+}
+document.querySelectorAll('[data-nav]').forEach((button) => button.addEventListener('click', () => {
+  if (button.dataset.view === 'add' && editing) resetEditor();
+  show(button.dataset.view, true);
+}));
+
+const lookup = $('#lookup');
+const urlField = $('#lookup-url');
+const draft = $('#draft');
+const titleField = $('#app-title');
+const description = $('#app-description');
+const appCategory = $('#app-category');
+const upload = $('#app-logo');
+const logoStatus = $('#draft-status');
+let activeUrl = '';
+let logo = '';
+let editing = null;
+let lookupVersion = 0;
+let savingApp = false;
+const lookupStatus = $('#lookup-status');
+const lookupButton = lookup.querySelector('button');
+for (const [value, label] of Object.entries(categories)) appCategory.add(new Option(label, value));
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  };
+  const response = await fetch('/api/' + path, options);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error(result.error || 'Could not reach the dashboard. Reload if your session has expired.');
+  }
+  return result;
+}
+
+async function loadDirectory() {
+  try {
+    published = await api('apps');
+    directoryMessage = '';
+  } catch (error) {
+    directoryMessage = error.message;
+  }
+  if (!$('#browse').hidden) renderCards();
+}
+
+function entry(url = activeUrl) {
+  return { url, title: titleField.value.trim(), description: description.value.trim(), category: appCategory.value, logo };
+}
+function renderDraft() {
+  $('#card-preview').replaceChildren(card(entry(), true));
+  $('#reset-logo').hidden = !logo;
+}
+function openDraft(app) {
+  editing = app.id ? { id: app.id, version: app.version } : null;
+  activeUrl = app.url;
+  urlField.value = activeUrl;
+  titleField.value = app.title || '';
+  description.value = app.description || '';
+  appCategory.value = app.category || 'productivity';
+  logo = app.logo || '';
+  upload.value = '';
+  draft.hidden = false;
+  logoStatus.textContent = '';
+  $('#editor-title').textContent = editing ? 'Edit app' : 'Add an app';
+  renderDraft();
+}
+function resetEditor() {
+  ++lookupVersion;
+  lookupButton.disabled = false;
+  openDraft({ url: '' });
+  lookupStatus.textContent = '';
+  draft.hidden = true;
+}
+
+function launchUrl() {
+  const value = urlField.value.trim();
+  const url = value && URL.parse(value.includes('://') ? value : 'https://' + value);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.')) {
+    throw new Error('Enter an HTTPS URL without credentials or a custom port.');
+  }
+  return url.href;
+}
+
+lookup.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const current = ++lookupVersion;
+  let url;
+  try {
+    url = launchUrl();
+  } catch (error) {
+    lookupStatus.textContent = error.message;
+    return;
+  }
+  lookupStatus.textContent = 'Looking up app details…';
+  lookupButton.disabled = true;
+  try {
+    const details = await api('admin/metadata', { url });
+    if (current !== lookupVersion) return;
+    const app = draft.hidden ? {} : entry();
+    openDraft({
+      ...details, ...app, ...editing, url,
+      title: app.title || details.title, description: app.description || details.description, logo: app.logo || details.logo,
+    });
+    lookupStatus.textContent = details.message;
+  } catch (error) {
+    if (current !== lookupVersion) return;
+    if (draft.hidden) openDraft({ url });
+    lookupStatus.textContent = error.message;
+  } finally {
+    if (current === lookupVersion) lookupButton.disabled = false;
+  }
+});
+urlField.addEventListener('input', () => {
+  ++lookupVersion;
+  lookupButton.disabled = false;
+  lookupStatus.textContent = '';
+});
+$('#manual').addEventListener('click', () => {
+  try {
+    const url = launchUrl();
+    ++lookupVersion;
+    lookupButton.disabled = false;
+    openDraft({ ...(draft.hidden ? {} : entry()), ...editing, url });
+    lookupStatus.textContent = '';
+    titleField.focus();
+  } catch (error) {
+    lookupStatus.textContent = error.message;
+    urlField.focus();
+  }
+});
+draft.addEventListener('input', (event) => {
+  if (event.target !== upload) renderDraft();
+});
+upload.addEventListener('change', () => {
+  const [file] = upload.files;
+  if (!file) return;
+  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/x-icon', 'image/vnd.microsoft.icon'];
+  if (!allowed.includes(file.type) || file.size > 128 * 1024) {
+    logoStatus.textContent = 'Choose a PNG, JPEG, WebP, GIF or ICO file up to 128 KB.';
+    upload.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.addEventListener('load', () => {
+    if (upload.files[0] !== file) return;
+    logo = reader.result;
+    logoStatus.textContent = '';
+    renderDraft();
+  }, { once: true });
+  reader.readAsDataURL(file);
+});
+$('#reset-logo').addEventListener('click', () => {
+  logo = '';
+  upload.value = '';
+  renderDraft();
+  upload.focus();
+});
+async function saveApp(mode) {
+  if (savingApp) return;
+  savingApp = true;
+  const buttons = [...draft.querySelectorAll('.actions button')];
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    const app = await api('admin/apps', { ...entry(launchUrl()), ...editing, mode });
+    openDraft(app);
+    logoStatus.textContent = mode === 'publish' ? 'Published to the staff directory.' : 'Draft saved.';
+    if (mode === 'publish') await loadDirectory();
+  } catch (error) {
+    logoStatus.textContent = error.message;
+  } finally {
+    savingApp = false;
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+$('#save-draft').addEventListener('click', () => saveApp('draft'));
+draft.addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveApp('publish');
+});
+
+async function loadManagedApps() {
+  const status = $('#manage-status');
+  const list = $('#managed-apps');
+  status.textContent = 'Loading apps…';
+  list.replaceChildren();
+  try {
+    const apps = await api('admin/apps');
+    status.textContent = apps.length ? '' : 'No apps have been added yet.';
+    for (const app of apps) {
+      const row = make('li');
+      const label = make('div', app.title || new URL(app.url).hostname);
+      label.append(make('small', app.published ? (app.dirty ? 'Published · draft changes' : 'Published') : 'Draft'));
+      const actions = make('div', '', 'row-actions');
+      const edit = make('button', 'Edit', 'secondary');
+      edit.addEventListener('click', () => {
+        resetEditor();
+        openDraft(app);
+        show('add', true);
+      });
+      actions.append(edit);
+      if (app.published) {
+        const unpublish = make('button', 'Unpublish', 'subtle');
+        unpublish.addEventListener('click', async () => {
+          if (!confirm('Remove ' + (app.title || app.url) + ' from the staff directory? Its draft will be kept.')) return;
+          unpublish.disabled = true;
+          try {
+            await api('admin/unpublish', { id: app.id, version: app.version });
+            await Promise.all([loadDirectory(), loadManagedApps()]);
+          } catch (error) {
+            status.textContent = error.message;
+            unpublish.disabled = false;
+          }
+        });
+        actions.append(unpublish);
+      }
+      row.append(label, actions);
+      list.append(row);
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+const adminStatus = $('#admin-status');
+function renderAdmins(admins) {
+  const list = $('#admins');
+  list.replaceChildren();
+  for (const { email, bootstrap } of admins) {
+    const row = make('li', email);
+    if (bootstrap) row.append(make('small', 'Managed in Coolify'));
+    else {
+      const remove = make('button', 'Remove', 'subtle');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove ' + email);
+      remove.addEventListener('click', async () => {
+        if (!confirm('Remove administrator access for ' + email + '?')) return;
+        remove.disabled = true;
+        try {
+          renderAdmins(await api('admin/revoke', { email }));
+          if (email === currentEmail) {
+            $('#admin-form').hidden = true;
+            $('[data-admin]').hidden = true;
+            show('directory', true);
+          } else {
+            adminStatus.textContent = 'Removed ' + email + '.';
+            $('#admin-email').focus();
+          }
+        } catch (error) {
+          adminStatus.textContent = error.message;
+          remove.disabled = false;
+        }
+      });
+      row.append(remove);
+    }
+    list.append(row);
+  }
+}
+async function loadAdmins() {
+  try {
+    renderAdmins(await api('admin/administrators'));
+  } catch (error) {
+    adminStatus.textContent = error.message;
+  }
+}
+$('#admin-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const field = $('#admin-email');
+  const email = field.value.trim().toLowerCase();
+  button.disabled = true;
+  try {
+    renderAdmins(await api('admin/grant', { email }));
+    field.value = '';
+    adminStatus.textContent = 'Administrator access is set for ' + email + '.';
+    field.focus();
+  } catch (error) {
+    adminStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+let currentEmail = '';
+renderDraft();
+show('directory');
+Promise.all([
+  loadDirectory(),
+  api('session').then(({ email, admin }) => {
+    currentEmail = email;
+    $('[data-admin]').hidden = !admin;
+  }).catch(() => {}),
+]);

@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { accessIdentity } from '../lib/access.mjs';
+import { openDirectory } from '../lib/database.mjs';
+import { createDashboard } from '../lib/http.mjs';
+import { extractMetadata } from '../lib/metadata.mjs';
+
+const teamDomain = 'test.cloudflareaccess.com';
+const issuer = 'https://' + teamDomain;
+const audience = 'a'.repeat(64);
+const origin = 'https://apps.example.com';
+const bootstrap = 'admin@example.com';
+const delegate = 'staff@example.com';
+const card = {
+  url: 'https://test-app.example.com/',
+  title: 'Example App',
+  description: 'An app for the directory.',
+  category: 'operations',
+};
+
+test('Access validates the issuer, audience, signature, time, type and email', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const stranger = await generateKeyPair('RS256');
+  const identity = accessIdentity({ teamDomain, audience }, createLocalJWKSet({
+    keys: [{ ...await exportJWK(publicKey), kid: 'test' }],
+  }));
+  const sign = ({ email = 'Admin@Example.com', type = 'app', intended = audience, from = issuer,
+    expiry = '1h', starts = '0s', key = privateKey } = {}) => new SignJWT({ email, type })
+    .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setAudience(intended).setIssuer(from)
+    .setSubject('identity').setExpirationTime(expiry).setNotBefore(starts).sign(key);
+  assert.equal(await identity(await sign()), bootstrap);
+  for (const options of [
+    { intended: 'different' }, { from: 'https://example.com' },
+    { expiry: '1h ago', starts: '2h ago' }, { starts: '1h' }, { email: {} },
+    { type: 'org' }, { key: stranger.privateKey },
+  ]) {
+    assert.equal(await identity(await sign(options)), null);
+  }
+  assert.equal(await identity(), null);
+});
+
+test('routes enforce access and persist drafts, publications and delegated administrators', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'car-dash-test-'));
+  const file = join(dir, 'db.sqlite');
+  const directory = openDirectory(file);
+  const server = createDashboard({
+    directory, bootstrap, origin,
+    identity: async (token) => ({ bootstrap, delegate })[token] ?? null,
+    lookup: async () => ({ title: 'Fetched App' }),
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.close();
+    await once(server, 'close');
+    directory.close();
+    await rm(dir, { force: true, recursive: true });
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  async function get(path, token) {
+    return fetch(base + path, { headers: token ? { 'CF-Access-Jwt-Assertion': token } : {} });
+  }
+  async function post(path, body, { token = 'bootstrap', source = origin } = {}) {
+    return fetch(base + '/api/admin/' + path, {
+      method: 'POST',
+      headers: { 'CF-Access-Jwt-Assertion': token, Origin: source, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  assert.equal((await get('/healthz')).status, 200);
+  assert.equal((await get('/')).status, 401);
+  assert.equal((await get('/', 'delegate')).status, 200);
+  assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+  assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
+  assert.equal((await post('metadata', card, { token: 'delegate' })).status, 403);
+  assert.equal(await (await get('/api/session', 'bootstrap')).json().then((session) => session.admin), true);
+  assert.equal((await post('grant', { email: delegate }, { source: 'https://different.example.com' })).status, 403);
+  assert.equal((await post('grant', { email: [] })).status, 400);
+  assert.equal((await post('grant', { email: 'Staff@Example.COM' })).status, 200);
+  assert.equal((await post('metadata', card, { token: 'delegate' })).status, 200);
+  assert.equal((await post('revoke', { email: bootstrap }, { token: 'delegate' })).status, 409);
+
+  assert.equal((await post('apps', { ...card, logo: 'data:image/png;base64,xxxx', mode: 'publish' })).status, 400);
+  const draft = await (await post('apps', { ...card, mode: 'draft' }, { token: 'delegate' })).json();
+  assert.ok(draft.id);
+  assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+  const publish = await post('apps', { ...draft, mode: 'publish' }, { token: 'delegate' });
+  assert.equal(publish.status, 200);
+  const published = await publish.json();
+  assert.equal((await post('apps', { ...draft, mode: 'draft' })).status, 409);
+  assert.equal((await post('apps', { ...card, mode: 'publish' })).status, 409);
+  const revised = await (await post('apps', { ...published, title: 'Updated draft', mode: 'draft' })).json();
+  assert.equal((await (await get('/api/apps', 'delegate')).json())[0].title, card.title);
+  assert.equal(revised.title, 'Updated draft');
+
+  const secondConnection = openDirectory(file);
+  try {
+    assert.equal(secondConnection.isAdmin(delegate, bootstrap), true);
+    assert.equal(secondConnection.listApps()[0].title, 'Updated draft');
+    assert.equal(secondConnection.published()[0].title, card.title);
+    assert.equal(secondConnection.db.prepare('SELECT count(*) AS count FROM audit_events').get().count, 4);
+    assert.deepEqual(secondConnection.importApps([card], { mode: 'publish', actor: 'operator:cli' }), {
+      added: [], skipped: [card.url],
+    });
+  } finally {
+    secondConnection.close();
+  }
+  assert.equal((await post('unpublish', { id: revised.id, version: revised.version })).status, 200);
+  assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+  assert.equal((await post('revoke', { email: delegate })).status, 200);
+  assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
+});
+
+test('extracts public homepage metadata and prefers touch icons', () => {
+  const details = extractMetadata('<head><title>Fallback</title><meta content="Apps &amp; Tools" property="og:title"><meta name="description" content="Search apps"><link href="/small.png" rel="icon"><link href="/touch.png" rel="apple-touch-icon"></head><body><meta property="og:description" content="Ignore"></body>');
+  assert.deepEqual(details, { title: 'Apps & Tools', description: 'Search apps', icons: ['/touch.png', '/small.png'] });
+});

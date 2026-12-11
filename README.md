@@ -1,26 +1,36 @@
 # Cornerstone Staff Dashboard
 
-This first deployment serves a placeholder landing page at `/` and a process health check at `/healthz`. It has zero package dependencies and serves no staff data.
+A shared app directory for staff who sign in through Cloudflare Access. Search by name, task, or hostname, filter by category, and star frequently used apps. Favorites and appearance are saved in the current browser. The apps linked from the directory apply their own access rules.
 
-## Run locally
+## Manage the directory
 
-Use Node.js 24 and run `node server.mjs`. Open [localhost:8080](http://localhost:8080). The local default binds to the loopback interface.
+In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. **Save draft** keeps the current staff card intact. **Publish** makes the reviewed card available to all signed-in staff. **Manage apps** lists both drafts and published apps. **Unpublish** removes a card from the directory and keeps its draft and publication history.
 
-## First Coolify deployment
+**Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.
 
-- Repository: `RAHB-REALTORS-Association/car-dash`
-- Branch: `main`
-- Source: organization GitHub App with access to this private repository
-- Build pack: Dockerfile
-- Base directory: `/`
-- Dockerfile: `/Dockerfile`
-- Internal port: `8080`
-- Health check: `GET /healthz`
+## Deploy and operate
 
-Keep the origin private and point Cloudflare Tunnel at the app's internal HTTP address. Configure the staff Cloudflare Access policy before publishing the hostname. The placeholder has no app-level authentication. Add validated Cloudflare Access identity and server-side `ADMIN_EMAILS` authorization before introducing the staff directory or admin actions.
+- Coolify source is RAHB-REALTORS-Association/car-dash, branch main, Dockerfile at the repository root. The internal port is 8080. Use the existing private origin and Cloudflare Tunnel.
+- Mount a persistent volume at /app/data. A new named volume takes its permissions from the image. The database directory must be writable by the image's node user (UID 1000). Use one app replica and retain the volume across app releases and rollbacks.
+- Set ADMIN_EMAIL, CLOUDFLARE_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD and PUBLIC_BASE_URL as runtime environment variables. See [.env.example](.env.example). The Access audience comes from the self-hosted application's settings in Cloudflare Zero Trust.
+- GET /healthz is an unauthenticated container probe. Every application page and staff/admin API requires a valid, app-scoped Cloudflare JWT. Keep the origin private. Browser writes must originate from PUBLIC_BASE_URL.
+- The first startup creates schema version 1 with an empty directory. The runtime never imports initial records from source.
 
-If Smart Scan cannot read the repository after `main` is pushed, check that the Coolify GitHub App installation includes `car-dash` and that the resource selects `main`.
+### Operator CLI
 
-## Dashboard direction
+Run these commands in the dashboard container or on a trusted host with explicit access to the same SQLite database. DATABASE_PATH defaults to /app/data/car-dash.sqlite. Use Publish only for records ready for staff.
 
-Start with a shared, searchable staff launcher using the Cornerstone navy shell and compact app cards. Admins should paste a launch URL, review suggested titles, descriptions and icons, and publish the card when ready. Keep the launch URL when a sign-in page blocks discovery and let the admin supply the missing details. Individual apps continue to enforce their own access.
+    node cli.mjs list
+    node cli.mjs add < app.json
+    node cli.mjs import --publish < apps.json
+    node cli.mjs backup /app/data/car-dash-backup.sqlite
+
+An app record is a JSON object with url, title, description, and category. Categories are operations, productivity, documents, and it. The import command accepts an array of records. It skips duplicate launch URLs and reports what it added, so an interrupted operator session can safely retry. Without --publish, both write commands create drafts. The CLI uses an operator audit identity.
+
+### Backup and rollback
+
+Use the CLI's SQLite online backup and copy the resulting standalone backup to protected storage outside the dashboard volume. Treat the backup as staff data. To restore, stop the app, keep a recoverable copy of the existing database and its WAL and SHM files, and replace the database with a verified backup using the original volume ownership. Remove old sidecar files once the app is stopped and their recovery copies are secured. Start the app and verify sign-in, admin access and the published app directory. For a code-only rollback, retain the data volume and redeploy a known-good commit that supports the current schema.
+
+### Development
+
+Use Node.js 24. Run npm ci and npm test. To run a local origin with Access credentials, copy the configuration in .env.example and start with node --env-file=.env server.mjs. Automated tests use disposable databases and generated signing keys.
