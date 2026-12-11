@@ -4,7 +4,7 @@ A shared app directory for staff who sign in through Cloudflare Access. Search b
 
 ## Manage the directory
 
-In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. **Save draft** keeps the current staff card intact. In **Manage apps**, use **Publish** to make a saved card available to all signed-in staff, and **Unpublish** to hide it while keeping its draft and publication history.
+In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. Choose **All signed-in staff** or **Admins only** for directory visibility. **Save draft** keeps the currently published card and its visibility intact. **Publish** applies the saved audience, and **Unpublish** hides the card while keeping its draft and publication history. Linked tools enforce their own access rules.
 
 **Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.
 
@@ -14,7 +14,7 @@ In **Add an app**, paste the URL staff should open. **Find app details** looks f
 - Mount a persistent volume at /app/data. A new named volume takes its permissions from the image. The database directory must be writable by the image's node user (UID 1000). Use one app replica and retain the volume across app releases and rollbacks.
 - Set ADMIN_EMAIL, CLOUDFLARE_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD and PUBLIC_BASE_URL as runtime environment variables. See [.env.example](.env.example). The Access audience comes from the self-hosted application's settings in Cloudflare Zero Trust.
 - GET /healthz is an unauthenticated container probe. Every application page and staff/admin API requires a valid, app-scoped Cloudflare JWT. Keep the origin private. Browser writes must originate from PUBLIC_BASE_URL.
-- The first startup creates schema version 1 with an empty directory. The runtime never imports initial records from source.
+- The first startup creates an empty directory. Schema version 2 adds admin-only publications, and existing shared cards keep their visibility. The runtime never imports initial records from source.
 
 ### Operator CLI
 
@@ -25,7 +25,7 @@ Run these commands in the dashboard container or on a trusted host with explicit
     node cli.mjs import --publish < apps.json
     node cli.mjs backup /app/data/car-dash-backup.sqlite
 
-An app record is a JSON object with url, title, description, and category. Categories are operations, productivity, documents, and it. The import command accepts an array of records. It skips duplicate launch URLs and reports what it added, so an interrupted operator session can safely retry. Without --publish, both write commands create drafts. The CLI uses an operator audit identity.
+An app record is a JSON object with url, title, description, and category. Categories are operations, productivity, documents, and it. Set the optional visibility field to admins to restrict a card to administrators. It defaults to staff. The import command accepts an array of records. It skips duplicate launch URLs and reports what it added, so an interrupted operator session can safely retry. Without --publish, both write commands create drafts. The CLI uses an operator audit identity.
 
 ### Backup and rollback
 

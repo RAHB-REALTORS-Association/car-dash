@@ -50,7 +50,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const directory = openDirectory(file);
   const server = createDashboard({
     directory, bootstrap, origin,
-    identity: async (token) => ({ bootstrap, delegate })[token] ?? null,
+    identity: async (token) => ({ bootstrap, delegate, staff: 'employee@example.com' })[token] ?? null,
     lookup: async () => ({ title: 'Fetched App' }),
   });
   server.listen(0, '127.0.0.1');
@@ -118,9 +118,43 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const republished = await (await post('publish', { id: unpublished.id, version: unpublished.version })).json();
   assert.equal(republished.published, true);
   assert.equal((await (await get('/api/apps', 'delegate')).json())[0].title, 'Updated draft');
+  assert.equal((await post('apps', { ...republished, mode: 'publish', visibility: 'other' })).status, 400);
+  const restrictedDraft = await (await post('apps', { ...republished, mode: 'draft', visibility: 'admins' })).json();
+  assert.equal(restrictedDraft.visibility, 'admins');
+  assert.equal(restrictedDraft.publishedVisibility, 'staff');
+  assert.equal((await (await get('/api/apps', 'staff')).json())[0].title, 'Updated draft');
+  const restricted = await (await post('apps', { ...restrictedDraft, mode: 'publish' })).json();
+  assert.equal(restricted.publishedVisibility, 'admins');
+  assert.deepEqual(await (await get('/api/apps', 'staff')).json(), []);
+  assert.equal((await (await get('/api/apps', 'delegate')).json())[0].visibility, 'admins');
+  assert.equal(directory.db.prepare('SELECT count(*) AS count FROM apps JOIN revisions ON revisions.id = apps.active_revision').get().count, 0);
+  const hidden = await (await post('unpublish', { id: restricted.id, version: restricted.version })).json();
+  assert.deepEqual(await (await get('/api/apps', 'bootstrap')).json(), []);
+  const restored = await (await post('publish', { id: hidden.id, version: hidden.version })).json();
+  assert.equal(restored.publishedVisibility, 'admins');
   assert.equal((await post('revoke', { email: delegate })).status, 200);
-  assert.equal((await post('unpublish', { id: republished.id, version: republished.version }, { token: 'delegate' })).status, 403);
+  assert.equal((await post('unpublish', { id: restored.id, version: restored.version }, { token: 'delegate' })).status, 403);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
+  assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+});
+
+test('existing version 1 app snapshots remain available to staff after migration', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'car-dash-migration-'));
+  const file = join(dir, 'db.sqlite');
+  let directory = openDirectory(file);
+  try {
+    const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
+    directory.db.exec('ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
+    directory.close();
+    directory = openDirectory(file);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff' }]);
+    assert.equal(directory.listApps()[0].visibility, 'staff');
+    assert.equal(directory.listApps()[0].publishedVisibility, 'staff');
+  } finally {
+    directory.close();
+    await rm(dir, { force: true, recursive: true });
+  }
 });
 
 test('extracts public homepage metadata and prefers touch icons', () => {

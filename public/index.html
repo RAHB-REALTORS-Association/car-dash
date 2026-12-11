@@ -88,6 +88,14 @@
               <textarea id="app-description" rows="3" maxlength="180" placeholder="Describe what staff can do in this app."></textarea>
               <label for="app-category">Category</label>
               <select id="app-category"></select>
+              <div class="visibility-control">
+                <label for="app-visibility">Who can see this app?</label>
+                <select id="app-visibility" aria-describedby="visibility-help">
+                  <option value="staff">All signed-in staff</option>
+                  <option value="admins">Admins only</option>
+                </select>
+                <p id="visibility-help" class="form-status">This setting takes effect when you publish.</p>
+              </div>
               <div class="logo-control">
                 <label for="app-logo">Logo override (optional)</label>
                 <input id="app-logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon">

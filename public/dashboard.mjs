@@ -98,7 +98,8 @@ function card(app, preview = false) {
     heading.append(launch);
   }
   const title = make('div');
-  title.append(heading, make('p', categories[app.category], 'category'));
+  const categoryName = categories[app.category];
+  title.append(heading, make('p', app.visibility === 'admins' ? categoryName + ' · Admins only' : categoryName, 'category'));
   top.append(mark, title);
   tile.append(top);
   if (!preview) {
@@ -224,6 +225,7 @@ const draft = $('#draft');
 const titleField = $('#app-title');
 const description = $('#app-description');
 const appCategory = $('#app-category');
+const appVisibility = $('#app-visibility');
 const upload = $('#app-logo');
 const logoStatus = $('#draft-status');
 let activeUrl = '';
@@ -259,7 +261,10 @@ async function loadDirectory() {
 }
 
 function entry(url = activeUrl) {
-  return { url, title: titleField.value.trim(), description: description.value.trim(), category: appCategory.value, logo };
+  return {
+    url, title: titleField.value.trim(), description: description.value.trim(),
+    category: appCategory.value, visibility: appVisibility.value, logo,
+  };
 }
 function renderDraft() {
   $('#card-preview').replaceChildren(card(entry(), true));
@@ -272,6 +277,7 @@ function openDraft(app) {
   titleField.value = app.title || '';
   description.value = app.description || '';
   appCategory.value = app.category || 'productivity';
+  appVisibility.value = app.visibility || 'staff';
   logo = app.logo || '';
   upload.value = '';
   draft.hidden = false;
@@ -409,6 +415,12 @@ async function loadManagedApps(message = '', focusId = null) {
       const publication = make('small', state, 'publication');
       publication.dataset.published = String(app.published);
       label.append(publication);
+      const visibilityLabel = (visibility) => visibility === 'admins' ? 'Admins only' : 'All signed-in staff';
+      if (app.published && app.visibility !== app.publishedVisibility) {
+        label.append(make('small', visibilityLabel(app.publishedVisibility) + ' · Draft: ' + visibilityLabel(app.visibility)));
+      } else if (app.visibility === 'admins') {
+        label.append(make('small', 'Admins only'));
+      }
       const actions = make('div', '', 'row-actions');
       const edit = make('button', 'Edit', 'secondary');
       edit.addEventListener('click', () => {
