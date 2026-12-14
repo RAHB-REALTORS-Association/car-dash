@@ -8,13 +8,15 @@ In **Add an app**, paste the URL staff should open. **Find app details** looks f
 
 **Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.
 
+Use **Manage categories** to add, rename, reorder, and retire directory categories. Retiring an assigned category requires an active replacement. Drafts and published cards use the replacement immediately, and their visibility and revision history are preserved.
+
 ## Deploy and operate
 
 - Coolify source is RAHB-REALTORS-Association/car-dash, branch main, Dockerfile at the repository root. The internal port is 8080. Use the existing private origin and Cloudflare Tunnel.
 - Mount a persistent volume at /app/data. A new named volume takes its permissions from the image. The database directory must be writable by the image's node user (UID 1000). Use one app replica and retain the volume across app releases and rollbacks.
 - Set ADMIN_EMAIL, CLOUDFLARE_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD and PUBLIC_BASE_URL as runtime environment variables. See [.env.example](.env.example). The Access audience comes from the self-hosted application's settings in Cloudflare Zero Trust.
 - GET /healthz is an unauthenticated container probe. Every application page and staff/admin API requires a valid, app-scoped Cloudflare JWT. Keep the origin private. Browser writes must originate from PUBLIC_BASE_URL.
-- The first startup creates an empty directory. Schema version 2 adds admin-only publications, and existing shared cards keep their visibility. The runtime never imports initial records from source.
+- The first startup creates an empty directory with the default categories. Schema version 3 preserves existing category assignments and enables category management. The runtime never imports initial app records from source.
 
 ### Operator CLI
 
@@ -25,7 +27,7 @@ Run these commands in the dashboard container or on a trusted host with explicit
     node cli.mjs import --publish < apps.json
     node cli.mjs backup /app/data/car-dash-backup.sqlite
 
-An app record is a JSON object with url, title, description, and category. Categories are operations, productivity, documents, and it. Set the optional visibility field to admins to restrict a card to administrators. It defaults to staff. The import command accepts an array of records. It skips duplicate launch URLs and reports what it added, so an interrupted operator session can safely retry. Without --publish, both write commands create drafts. The CLI uses an operator audit identity.
+An app record is a JSON object with url, title, description, and category. Use an active category ID from the authenticated GET /api/categories response. The default IDs are operations, productivity, documents, and it. Set the optional visibility field to admins to restrict a card to administrators. It defaults to staff. The import command accepts an array of records. It skips duplicate launch URLs and reports what it added, so an interrupted operator session can safely retry. Without --publish, both write commands create drafts. The CLI uses an operator audit identity.
 
 ### Backup and rollback
 

@@ -1,9 +1,8 @@
-import { categories } from './categories.mjs';
-
 const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   star: '<path d="m12 3 2.75 5.57 6.15.89-4.45 4.34 1.05 6.13L12 17.04l-5.5 2.89 1.05-6.13L3.1 9.46l6.15-.89z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  categories: '<path d="M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10"/>',
   users: '<circle cx="9" cy="7" r="3"/><path d="M2 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M17 4a3 3 0 0 1 0 6m2 4a4 4 0 0 1 3 4v2"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
@@ -61,6 +60,7 @@ renderTheme();
 
 const favoriteUrls = new Set(read('favorites', []));
 const appNameOrder = new Intl.Collator('en-CA', { numeric: true, sensitivity: 'base' });
+let categories = new Map();
 let published = [];
 let directoryMessage = 'Loading apps…';
 let view = 'directory';
@@ -71,7 +71,7 @@ const cards = $('#cards');
 const savedCards = $('#saved-cards');
 const empty = $('#empty');
 const filterButtons = [];
-const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps' };
+const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps', categories: 'Manage categories' };
 
 function card(app, preview = false) {
   const tile = make('article', '', 'card');
@@ -99,7 +99,7 @@ function card(app, preview = false) {
     heading.append(launch);
   }
   const title = make('div');
-  const categoryName = categories[app.category];
+  const categoryName = categories.get(app.category) ?? '';
   title.append(heading, make('p', app.visibility === 'admins' ? categoryName + ' · Admins only' : categoryName, 'category'));
   top.append(mark, title);
   tile.append(top);
@@ -135,16 +135,24 @@ function card(app, preview = false) {
   return tile;
 }
 
-for (const [value, label] of [['all', 'All apps'], ...Object.entries(categories)]) {
-  const filter = make('button', label);
-  filter.type = 'button';
-  filter.dataset.category = value;
-  filter.addEventListener('click', () => {
-    category = value;
-    renderCards();
-  });
-  filterButtons.push(filter);
-  $('#filters').append(filter);
+function renderCategoryControls(list) {
+  categories = new Map(list.map(({ id, name }) => [id, name]));
+  if (!categories.has(category)) category = 'all';
+  filterButtons.length = 0;
+  for (const [value, label] of [['all', 'All apps'], ...categories]) {
+    const filter = make('button', label);
+    filter.type = 'button';
+    filter.dataset.category = value;
+    filter.addEventListener('click', () => {
+      category = value;
+      renderCards();
+    });
+    filterButtons.push(filter);
+  }
+  $('#filters').replaceChildren(...filterButtons);
+  const chosen = appCategory.value;
+  appCategory.replaceChildren(new Option('Choose a category', ''), ...list.map(({ id, name }) => new Option(name, id)));
+  appCategory.value = categories.has(chosen) ? chosen : '';
 }
 
 const tagKey = (label) => label.normalize('NFC').toLowerCase();
@@ -171,7 +179,7 @@ function renderCards() {
   const query = tagKey(search.value.trim()).split(/\s+/);
   const visible = source.filter((app) => {
     const tags = app.tags ?? [];
-    const searchable = tagKey([app.title, app.description, app.url, categories[app.category], ...tags].join(' '));
+    const searchable = tagKey([app.title, app.description, app.url, categories.get(app.category), ...tags].join(' '));
     return (category === 'all' || category === app.category) &&
       (!tag || tags.some((label) => tagKey(label) === tag)) &&
       query.every((word) => searchable.includes(word));
@@ -228,7 +236,9 @@ function show(next, focus = false) {
   $('#add').hidden = view !== 'add';
   $('#access').hidden = view !== 'access';
   $('#manage').hidden = view !== 'manage';
+  $('#categories').hidden = view !== 'categories';
   if (view === 'manage') loadManagedApps();
+  if (view === 'categories') loadManagedCategories();
   if (view === 'access') loadAdmins();
   $('#breadcrumb').textContent = viewLabels[view];
   document.querySelectorAll('[data-nav]').forEach((button) => {
@@ -268,7 +278,6 @@ let lookupVersion = 0;
 let savingApp = false;
 const lookupStatus = $('#lookup-status');
 const lookupButton = lookup.querySelector('button');
-for (const [value, label] of Object.entries(categories)) appCategory.add(new Option(label, value));
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -284,7 +293,9 @@ async function api(path, body) {
 
 async function loadDirectory() {
   try {
-    published = await api('apps');
+    const [apps, list] = await Promise.all([api('apps'), api('categories')]);
+    published = apps;
+    renderCategoryControls(list);
     published.sort((first, second) => appNameOrder.compare(first.title, second.title));
     directoryMessage = '';
   } catch (error) {
@@ -310,7 +321,8 @@ function openDraft(app) {
   urlField.value = activeUrl;
   titleField.value = app.title || '';
   description.value = app.description || '';
-  appCategory.value = app.category || 'productivity';
+  const defaultCategory = categories.has('productivity') ? 'productivity' : categories.keys().next().value ?? '';
+  appCategory.value = categories.has(app.category) ? app.category : app.category ? '' : defaultCategory;
   appTags.value = (app.tags ?? []).join(', ');
   appVisibility.value = app.visibility || 'staff';
   logo = app.logo || '';
@@ -498,6 +510,120 @@ async function loadManagedApps(message = '', focusId = null) {
     status.textContent = error.message;
   }
 }
+
+
+const categoryStatus = $('#category-status');
+const categoryDialog = $('#category-dialog');
+const categoryNameField = $('#rename-category-name');
+const replacementField = $('#replacement-category');
+const submitCategory = $('#submit-category');
+let categoryEdit;
+let categoryBusy = false;
+
+function openCategoryDialog(action, category, categories) {
+  categoryEdit = { action, id: category.id };
+  const retiring = action === 'retire';
+  const needsReplacement = retiring && category.appCount > 0;
+  $('#category-dialog-title').textContent = (retiring ? 'Retire ' : 'Rename ') + category.name;
+  $('#category-dialog-help').textContent = needsReplacement
+    ? 'Choose a replacement for the ' + category.appCount + ' assigned ' + (category.appCount === 1 ? 'app.' : 'apps.')
+    : retiring ? 'This category will be removed from the directory filters.' : '';
+  $('#category-rename-field').hidden = retiring;
+  categoryNameField.required = !retiring;
+  categoryNameField.value = category.name;
+  $('#category-replacement-field').hidden = !needsReplacement;
+  replacementField.required = needsReplacement;
+  replacementField.replaceChildren(new Option('Choose a category', ''));
+  if (needsReplacement) {
+    for (const other of categories) if (other.id !== category.id) replacementField.add(new Option(other.name, other.id));
+    if (replacementField.options.length < 2) $('#category-dialog-help').textContent = 'Add a replacement category before retiring this one.';
+  }
+  $('#category-dialog-error').textContent = '';
+  submitCategory.disabled = needsReplacement && replacementField.options.length < 2;
+  submitCategory.textContent = retiring ? 'Retire category' : 'Save name';
+  categoryDialog.showModal();
+  if (retiring && !needsReplacement) $('#cancel-category').focus();
+  else (retiring ? replacementField : categoryNameField).focus();
+}
+
+function renderManagedCategories(list) {
+  const rows = $('#category-list');
+  rows.replaceChildren();
+  list.forEach((entry, index) => {
+    const row = make('li');
+    const title = make('div', entry.name);
+    title.append(make('small', entry.appCount + (entry.appCount === 1 ? ' app' : ' apps')));
+    const actions = make('div', '', 'row-actions');
+    for (const [label, direction] of [['Move up', -1], ['Move down', 1]]) {
+      const button = make('button', label, 'subtle');
+      button.setAttribute('aria-label', label + ' ' + entry.name);
+      button.disabled = index + direction < 0 || index + direction >= list.length;
+      button.addEventListener('click', async () => {
+        if (await saveCategory({ action: 'move', id: entry.id, direction }, 'Category order updated.', categoryStatus)) {
+          const updated = [...rows.children].find((item) => item.dataset.categoryId === entry.id);
+          updated?.querySelector('button:not(:disabled)')?.focus();
+        }
+      });
+      actions.append(button);
+    }
+    for (const [label, action] of [['Rename', 'rename'], ['Retire', 'retire']]) {
+      const button = make('button', label, 'secondary');
+      button.setAttribute('aria-label', label + ' ' + entry.name);
+      button.addEventListener('click', () => openCategoryDialog(action, entry, list));
+      actions.append(button);
+    }
+    row.dataset.categoryId = entry.id;
+    row.append(title, actions);
+    rows.append(row);
+  });
+}
+
+async function loadManagedCategories() {
+  categoryStatus.textContent = 'Loading categories…';
+  try {
+    const list = await api('admin/categories');
+    renderManagedCategories(list);
+    categoryStatus.textContent = list.length ? '' : 'No active categories.';
+  } catch (error) {
+    categoryStatus.textContent = error.message;
+  }
+}
+
+async function saveCategory(input, message, status) {
+  if (categoryBusy) return false;
+  categoryBusy = true;
+  try {
+    const list = await api('admin/categories', input);
+    renderManagedCategories(list);
+    categoryStatus.textContent = message;
+    await loadDirectory();
+    return true;
+  } catch (error) {
+    status.textContent = error.message;
+    return false;
+  } finally {
+    categoryBusy = false;
+  }
+}
+
+$('#add-category').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const field = $('#new-category-name');
+  if (await saveCategory({ action: 'create', name: field.value }, 'Category added.', categoryStatus)) {
+    field.value = '';
+    field.focus();
+  }
+});
+$('#cancel-category').addEventListener('click', () => categoryDialog.close());
+$('#category-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const retiring = categoryEdit.action === 'retire';
+  const input = retiring ? { replacementId: replacementField.value } : { name: categoryNameField.value };
+  if (await saveCategory({ ...categoryEdit, ...input }, retiring ? 'Category retired.' : 'Category renamed.', $('#category-dialog-error'))) {
+    categoryDialog.close();
+    $('#new-category-name').focus();
+  }
+});
 
 const adminStatus = $('#admin-status');
 function renderAdmins(admins) {

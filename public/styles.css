@@ -162,6 +162,11 @@ textarea { resize: vertical; }
 .admins { list-style: none; margin: 0; padding: 0; }
 .admins li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .admins small { color: var(--muted); }
+#category-list small { display: block; }
+#category-dialog { width: min(30rem, calc(100% - 32px)); padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+#category-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+#category-dialog .lede:empty { display: none; }
+.category-dialog-field { display: grid; gap: 5px; margin-top: 12px; }
 @media (max-width: 1120px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-line { flex-wrap: wrap; }
