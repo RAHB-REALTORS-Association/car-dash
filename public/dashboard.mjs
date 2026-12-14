@@ -19,6 +19,8 @@ const icons = {
   audio: '<path d="M4 13h3l2-6 4 11 3-8 1 3h3"/>',
   link: '<path d="m10 13 4-4m-7 6-2 2a3 3 0 0 0 4 4l4-4a3 3 0 0 0 0-4m4-4 2-2a3 3 0 0 0-4-4l-4 4a3 3 0 0 0 0 4"/>',
   lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/>',
+  chart: '<path d="M4 4v16h16M8 16v-4m5 4V9m5 7V6"/>',
+  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/>',
 };
 const $ = (selector) => document.querySelector(selector);
 const make = (tag, text = '', className = '') => {
@@ -172,14 +174,20 @@ function card(app, preview = false) {
   return tile;
 }
 
+const categoryIcons = new Map([
+  ['all', 'grid'], ['operations', 'clipboard'], ['productivity', 'calendar'],
+  ['documents', 'file'], ['it', 'monitor'],
+]);
+
 function renderCategoryControls(list) {
   categories = new Map(list.map(({ id, name }) => [id, name]));
   if (!categories.has(category)) category = 'all';
   filterButtons.length = 0;
   for (const [value, label] of [['all', 'All apps'], ...categories]) {
-    const filter = make('button', label);
+    const filter = make('button');
     filter.type = 'button';
     filter.dataset.category = value;
+    filter.append(draw(categoryIcons.get(value) ?? 'categories'), make('span', label));
     filter.addEventListener('click', () => {
       category = value;
       renderCards();
