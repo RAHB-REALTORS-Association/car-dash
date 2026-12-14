@@ -49,8 +49,8 @@
             <h1 id="directory-title">App directory</h1>
             <p id="directory-description">Find and open the tools you use at Cornerstone.</p>
             <label class="search">
-              <span data-icon="search"></span><span class="sr-only">Search apps</span>
-              <input id="search" type="search" placeholder="Search apps or tags" autocomplete="off">
+              <span data-icon="search"></span><span class="sr-only">Search directory</span>
+              <input id="search" type="search" placeholder="Search apps, tags, or shortcuts" autocomplete="off">
               <kbd aria-hidden="true">/</kbd>
             </label>
           </div>
@@ -66,6 +66,14 @@
         <section id="saved-section" aria-labelledby="saved-title" hidden>
           <h2 id="saved-title" class="directory-heading">Saved apps</h2>
           <div class="cards" id="saved-cards"></div>
+        </section>
+        <section id="shortcuts-section" aria-labelledby="shortcuts-title" hidden>
+          <div class="shortcuts-heading">
+            <h2 id="shortcuts-title">My shortcuts</h2>
+            <button id="add-shortcut" class="secondary" type="button" disabled><span data-icon="plus"></span>Add shortcut</button>
+          </div>
+          <p id="shortcut-status" class="form-status" role="status"></p>
+          <div class="cards" id="shortcut-cards"></div>
         </section>
         <div id="other-section">
           <h2 id="other-title" class="directory-heading" hidden>Other apps</h2>
@@ -169,6 +177,25 @@
           </div>
         </div>
       </section>
+      <dialog id="shortcut-dialog" class="edit-dialog" aria-labelledby="shortcut-dialog-title">
+        <form id="shortcut-form">
+          <h2 id="shortcut-dialog-title"></h2>
+          <p id="shortcut-help" class="lede">Only you can see your shortcuts.</p>
+          <div id="shortcut-fields">
+            <label for="shortcut-name">Name</label>
+            <input id="shortcut-name" required maxlength="80" autocomplete="off">
+            <label for="shortcut-url">Web address</label>
+            <input id="shortcut-url" type="url" required maxlength="2048" placeholder="https://example.com/" spellcheck="false" autocomplete="off">
+          </div>
+          <p id="shortcut-remove-help" class="lede" hidden></p>
+          <p id="shortcut-error" class="form-status" role="alert"></p>
+          <div class="actions shortcut-actions">
+            <button id="start-shortcut-removal" class="subtle" type="button">Remove shortcut</button>
+            <button id="cancel-shortcut" class="secondary" type="button">Cancel</button>
+            <button id="save-shortcut" class="primary" type="submit">Save shortcut</button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="personal-tag-dialog" class="edit-dialog" aria-labelledby="personal-tag-title">
         <form id="personal-tag-form">
           <h2 id="personal-tag-title"></h2>
