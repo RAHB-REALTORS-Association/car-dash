@@ -38,3 +38,7 @@ Use the CLI's SQLite online backup and copy the resulting standalone backup to p
 ### Development
 
 Use Node.js 24. Run npm ci and npm test. To run a local origin with Access credentials, copy the configuration in .env.example and start with node --env-file=.env server.mjs. Automated tests use disposable databases and generated signing keys.
+
+### Staff team membership
+
+The dashboard looks up the full Cloudflare Access identity for the verified CAR Dash session. It matches Entra group Object IDs to the departments listed in `lib/teams.mjs`. Staff see their matched teams in the dashboard header. The response contains only matched team labels and CAR Dash team IDs. Unavailable identity or a non-Entra login leaves team membership unverified. Team membership reflects the groups Cloudflare captured at sign-in. [Cloudflare Access identity](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/#user-identity)
