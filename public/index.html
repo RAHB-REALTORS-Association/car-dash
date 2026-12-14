@@ -19,6 +19,7 @@
       <div class="nav-group">
         <button data-view="directory" data-nav><span data-icon="grid"></span>App directory</button>
         <button data-view="saved" data-nav><span data-icon="star"></span>Saved apps</button>
+        <button id="nav-shortcuts" type="button"><span data-icon="link"></span>My shortcuts</button>
       </div>
       <div class="nav-group" data-admin hidden>
         <p>Administration</p>
@@ -70,7 +71,7 @@
         </section>
         <section id="shortcuts-section" aria-labelledby="shortcuts-title" hidden>
           <div class="shortcuts-heading">
-            <h2 id="shortcuts-title">My shortcuts</h2>
+            <h2 id="shortcuts-title" tabindex="-1">My shortcuts</h2>
             <button id="add-shortcut" class="secondary" type="button" disabled><span data-icon="plus"></span>Add shortcut</button>
           </div>
           <p id="shortcut-status" class="form-status" role="status"></p>

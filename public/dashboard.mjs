@@ -222,7 +222,7 @@ function renderCards() {
   renderTagOptions(source);
   const tag = tagFilter.value;
   const query = tagKey(search.value.trim()).split(/\s+/);
-  const shortcutCount = renderShortcuts(view === 'directory' && category === 'all' && !tag, query);
+  const shortcutCount = renderShortcuts(view === 'directory', query);
   const visible = source.filter((app) => {
     const shared = app.tags ?? [];
     const mine = tagsFor(app);
@@ -494,6 +494,10 @@ document.querySelectorAll('[data-nav]').forEach((button) => button.addEventListe
   if (button.dataset.view === 'add' && editing) resetEditor();
   show(button.dataset.view, true);
 }));
+$('#nav-shortcuts').addEventListener('click', () => {
+  show('directory');
+  $('#shortcuts-title').focus();
+});
 
 const lookup = $('#lookup');
 const urlField = $('#lookup-url');
