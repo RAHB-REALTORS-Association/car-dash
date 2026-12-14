@@ -103,10 +103,13 @@ main { max-width: 1440px; margin: 0 auto; padding: 32px clamp(16px, 4vw, 46px) 4
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
 .directory-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 25px 0 17px; }
-.filters { display: flex; flex-wrap: wrap; gap: 7px; }
-.filters button { min-height: 40px; border-radius: 999px; padding: 6px 13px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .86rem; font-weight: 600; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--filter-width)), 1fr)); gap: 7px; }
+#filters { --filter-width: 8rem; flex: 1 1 35rem; min-width: 0; }
+.filters button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 42px; border-radius: 10px; padding: 7px 10px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .86rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.filters button > span:first-child { flex: none; }
+.filters button svg { width: 1rem; height: 1rem; }
 .filters button[aria-pressed="true"], .filters button[aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.admin-nav { margin-bottom: 25px; }
+.admin-nav { --filter-width: 9.5rem; margin-bottom: 25px; }
 .admin-metrics { margin-top: 20px; }
 .admin-metrics dt { color: var(--muted); }
 .admin-metrics dd { margin: 6px 0 0; font-size: 1.65rem; font-weight: 700; }
