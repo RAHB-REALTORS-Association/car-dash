@@ -47,13 +47,17 @@
             <p id="directory-description">Find and open the tools you use at Cornerstone.</p>
             <label class="search">
               <span data-icon="search"></span><span class="sr-only">Search apps</span>
-              <input id="search" type="search" placeholder="Search by name, task, or website" autocomplete="off">
+              <input id="search" type="search" placeholder="Search apps or tags" autocomplete="off">
               <kbd aria-hidden="true">/</kbd>
             </label>
           </div>
         </div>
         <div class="directory-controls">
           <div id="filters" class="filters" aria-label="Filter apps by category"></div>
+          <div id="tag-control" class="tag-control" hidden>
+            <label for="tag-filter" class="sr-only">Filter by tag</label>
+            <select id="tag-filter"><option value="">All tags</option></select>
+          </div>
           <p id="result-count" role="status"></p>
         </div>
         <section id="saved-section" aria-labelledby="saved-title" hidden>
@@ -88,6 +92,11 @@
               <textarea id="app-description" rows="3" maxlength="180" placeholder="Describe what staff can do in this app."></textarea>
               <label for="app-category">Category</label>
               <select id="app-category"></select>
+              <div class="tags-control">
+                <label for="app-tags">Tags</label>
+                <input id="app-tags" maxlength="520" aria-describedby="tags-help">
+                <p id="tags-help" class="form-status">Separate tags with commas. Use up to 12 tags, each up to 40 characters.</p>
+              </div>
               <div class="visibility-control">
                 <label for="app-visibility">Who can see this app?</label>
                 <select id="app-visibility" aria-describedby="visibility-help">

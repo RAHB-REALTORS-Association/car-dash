@@ -66,6 +66,7 @@ let directoryMessage = 'Loading apps…';
 let view = 'directory';
 let category = 'all';
 const search = $('#search');
+const tagFilter = $('#tag-filter');
 const cards = $('#cards');
 const savedCards = $('#saved-cards');
 const empty = $('#empty');
@@ -123,7 +124,14 @@ function card(app, preview = false) {
   }
   const foot = make('div', '', 'card-domain');
   foot.append(make('span', app.url ? new URL(app.url).hostname : 'App website'), draw('arrow'));
-  tile.append(make('p', app.description || (preview ? 'The description will appear here.' : ''), 'card-description'), foot);
+  tile.append(make('p', app.description || (preview ? 'The description will appear here.' : ''), 'card-description'));
+  if (app.tags?.length) {
+    const tags = make('ul', '', 'card-tags');
+    tags.setAttribute('aria-label', 'Tags');
+    tags.append(...app.tags.map((tag) => make('li', tag)));
+    tile.append(tags);
+  }
+  tile.append(foot);
   return tile;
 }
 
@@ -139,12 +147,34 @@ for (const [value, label] of [['all', 'All apps'], ...Object.entries(categories)
   $('#filters').append(filter);
 }
 
+const tagKey = (label) => label.normalize('NFC').toLowerCase();
+
+function renderTagOptions(apps) {
+  const labels = new Map();
+  for (const app of apps) {
+    for (const tag of app.tags ?? []) {
+      const key = tagKey(tag);
+      if (!labels.has(key)) labels.set(key, tag);
+    }
+  }
+  const active = tagFilter.value;
+  const sorted = [...labels].sort((first, second) => appNameOrder.compare(first[1], second[1]));
+  tagFilter.replaceChildren(new Option('All tags', ''), ...sorted.map(([value, label]) => new Option(label, value)));
+  tagFilter.value = labels.has(active) ? active : '';
+  $('#tag-control').hidden = !labels.size;
+}
+
 function renderCards() {
-  const query = search.value.trim().toLowerCase().split(/\s+/);
-  const visible = published.filter((app) => {
-    const searchable = [app.title, app.description, app.url, categories[app.category]].join(' ').toLowerCase();
-    return (view !== 'saved' || favoriteUrls.has(app.url)) &&
-      (category === 'all' || category === app.category) && query.every((word) => searchable.includes(word));
+  const source = view === 'saved' ? published.filter((app) => favoriteUrls.has(app.url)) : published;
+  renderTagOptions(source);
+  const tag = tagFilter.value;
+  const query = tagKey(search.value.trim()).split(/\s+/);
+  const visible = source.filter((app) => {
+    const tags = app.tags ?? [];
+    const searchable = tagKey([app.title, app.description, app.url, categories[app.category], ...tags].join(' '));
+    return (category === 'all' || category === app.category) &&
+      (!tag || tags.some((label) => tagKey(label) === tag)) &&
+      query.every((word) => searchable.includes(word));
   });
   for (const button of filterButtons) button.setAttribute('aria-pressed', String(button.dataset.category === category));
   const saved = [];
@@ -162,9 +192,10 @@ function renderCards() {
   empty.hidden = visible.length > 0;
   empty.textContent = directoryMessage || (view === 'saved' && !favoriteUrls.size
     ? 'Save apps with the star on each card to see them here.'
-    : published.length ? 'No apps match. Try a different search or category.' : 'The directory has no published apps yet.');
+    : published.length ? 'No apps match. Try a different search or filter.' : 'The directory has no published apps yet.');
 }
 search.addEventListener('input', renderCards);
+tagFilter.addEventListener('change', renderCards);
 
 const sidebar = $('#sidebar');
 const menu = $('#menu');
@@ -207,6 +238,7 @@ function show(next, focus = false) {
   if (browse) {
     category = 'all';
     search.value = '';
+    tagFilter.value = '';
     $('#directory-title').textContent = viewLabels[view];
     $('#directory-description').textContent = view === 'saved' ? 'Open your saved apps.' : 'Find and open the tools you use at Cornerstone.';
     renderCards();
@@ -225,6 +257,7 @@ const draft = $('#draft');
 const titleField = $('#app-title');
 const description = $('#app-description');
 const appCategory = $('#app-category');
+const appTags = $('#app-tags');
 const appVisibility = $('#app-visibility');
 const upload = $('#app-logo');
 const logoStatus = $('#draft-status');
@@ -263,7 +296,8 @@ async function loadDirectory() {
 function entry(url = activeUrl) {
   return {
     url, title: titleField.value.trim(), description: description.value.trim(),
-    category: appCategory.value, visibility: appVisibility.value, logo,
+    category: appCategory.value, visibility: appVisibility.value,
+    tags: appTags.value.split(',').map((tag) => tag.trim()).filter(Boolean), logo,
   };
 }
 function renderDraft() {
@@ -277,6 +311,7 @@ function openDraft(app) {
   titleField.value = app.title || '';
   description.value = app.description || '';
   appCategory.value = app.category || 'productivity';
+  appTags.value = (app.tags ?? []).join(', ');
   appVisibility.value = app.visibility || 'staff';
   logo = app.logo || '';
   upload.value = '';
