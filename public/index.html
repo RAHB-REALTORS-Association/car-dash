@@ -99,12 +99,44 @@
       </section>
       <section id="stats" hidden>
         <h1>Link stats</h1>
-        <p class="lede">Total opens through CAR Dash since tracking began.</p>
-        <label class="admin-search">Filter link stats<input id="stats-search" type="search" autocomplete="off"></label>
+        <p class="lede">Opens through CAR Dash. Dates use Toronto time.</p>
+        <form id="stats-filters" class="stats-filters">
+          <label>Link type
+            <select id="stats-kind">
+              <option value="all">All links</option>
+              <option value="app">Shared apps</option>
+              <option value="shortcut">User links</option>
+            </select>
+          </label>
+          <label>From <input id="stats-from" type="date"></label>
+          <label>To <input id="stats-to" type="date"></label>
+          <button type="submit" class="primary">Apply dates</button>
+          <button id="stats-reset" type="button" class="secondary">All time</button>
+        </form>
         <p class="form-status" id="stats-status" role="status"></p>
+        <figure class="panel click-chart" aria-labelledby="chart-title">
+          <figcaption><h2 id="chart-title">Clicks over time</h2><p id="chart-summary"></p></figcaption>
+          <div id="chart-plot" class="chart-plot" aria-hidden="true" hidden>
+            <div class="chart-scale"><span id="chart-max"></span><span>0</span></div>
+            <div id="chart-bars" class="chart-bars"></div>
+            <div id="chart-dates" class="chart-dates"></div>
+          </div>
+          <details id="chart-details" hidden>
+            <summary>View chart values</summary>
+            <table aria-label="Click totals over time">
+              <thead><tr><th scope="col">Date</th><th scope="col" class="number">Clicks</th></tr></thead>
+              <tbody id="chart-rows"></tbody>
+            </table>
+          </details>
+        </figure>
+        <label class="admin-search">Filter link stats<input id="stats-search" type="search" autocomplete="off"></label>
         <div class="admin-table panel">
           <table aria-label="Link stats">
-            <thead><tr><th scope="col">Link</th><th scope="col">Type</th><th scope="col" class="number">Clicks</th></tr></thead>
+            <thead><tr>
+              <th scope="col"><button type="button" data-stat-sort="title">Link<span aria-hidden="true"></span></button></th>
+              <th scope="col"><button type="button" data-stat-sort="type">Type<span aria-hidden="true"></span></button></th>
+              <th scope="col" class="number" aria-sort="descending"><button type="button" data-stat-sort="clicks">Clicks<span aria-hidden="true"></span></button></th>
+            </tr></thead>
             <tbody id="stats-rows"></tbody>
           </table>
         </div>

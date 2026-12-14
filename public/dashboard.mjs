@@ -936,11 +936,23 @@ const adminStatus = $('#admin-status');
 
 const countFormat = new Intl.NumberFormat('en-CA');
 const linkTypes = { staff: 'Staff app', admins: 'Admins only', unpublished: 'Unpublished app' };
+const statType = (link) => linkTypes[link.visibility] ?? 'Private shortcut';
 let adminStats = [];
 let managedShortcuts = [];
 let knownUsers = [];
-const byClicks = (first, second) => second.clicks - first.clicks || appNameOrder.compare(first.title, second.title);
 const linkMatches = (link, input) => tagKey(link.title + ' ' + link.url).includes(tagKey(input.value.trim()));
+const statsSortButtons = document.querySelectorAll('[data-stat-sort]');
+let statsSort = 'clicks';
+let statsDirection = -1;
+let statsRequest = 0;
+const statsFrom = $('#stats-from');
+const statsTo = $('#stats-to');
+const statsKind = $('#stats-kind');
+const dayLength = 86_400_000;
+const statDay = (value) => Date.parse(value + 'T00:00:00Z') / dayLength;
+const chartDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
+});
 
 function linkCell(link) {
   const cell = make('td');
@@ -960,27 +972,82 @@ function tableRows(target, rows, columns, emptyLabel) {
 }
 
 function renderLinkStats() {
-  const rows = adminStats.filter((link) => linkMatches(link, $('#stats-search'))).map((link) => {
-    const row = make('tr');
-    row.append(linkCell(link), make('td', linkTypes[link.visibility] ?? 'Private shortcut'),
-      make('td', countFormat.format(link.clicks), 'number'));
-    return row;
-  });
+  const sortValue = (link) => statsSort === 'type' ? statType(link) : link[statsSort];
+  const rows = adminStats.filter((link) => linkMatches(link, $('#stats-search')))
+    .sort((first, second) => {
+      const order = statsSort === 'clicks' ? first.clicks - second.clicks : appNameOrder.compare(sortValue(first), sortValue(second));
+      return order * statsDirection || appNameOrder.compare(first.title, second.title);
+    })
+    .map((link) => {
+      const row = make('tr');
+      row.append(linkCell(link), make('td', statType(link)), make('td', countFormat.format(link.clicks), 'number'));
+      return row;
+    });
   tableRows($('#stats-rows'), rows, 3, 'No links match.');
+}
+
+function renderClickChart({ timeline, today }, from, to) {
+  const first = statDay(from || timeline[0]?.day || to || today);
+  const last = Math.max(first, statDay(to || today));
+  const span = last - first + 1;
+  const step = span <= 45 ? 1 : span <= 315 ? 7 : Math.ceil(span / 1350) * 30;
+  const counts = Array.from({ length: Math.ceil(span / step) }, () => 0);
+  for (const { day, clicks } of timeline) counts[Math.floor((statDay(day) - first) / step)] += clicks;
+  const peak = Math.max(1, ...counts);
+  const recorded = counts.reduce((total, clicks) => total + clicks, 0);
+  const older = adminStats.reduce((total, link) => total + link.clicks, 0) - recorded;
+  const unit = step === 1 ? 'Daily totals' : 'Totals per ' + step + ' days';
+  $('#chart-summary').textContent = (
+    recorded ? countFormat.format(recorded) + (recorded === 1 ? ' dated click. ' : ' dated clicks. ') + unit + '.'
+      : 'No dated clicks in this range.'
+  ) + (older > 0 && !from && !to ? ' Earlier clicks appear only in the all-time link totals.' : '');
+  $('#chart-plot').hidden = $('#chart-details').hidden = !recorded;
+  $('#chart-max').textContent = countFormat.format(peak);
+  const label = (day) => chartDate.format(day * dayLength);
+  $('#chart-dates').replaceChildren(make('span', label(first)), make('span', label(last)));
+  const bars = [];
+  const rows = [];
+  for (const [index, clicks] of counts.entries()) {
+    const start = first + index * step;
+    const end = Math.min(last, start + step - 1);
+    const date = start === end ? label(start) : label(start) + ' – ' + label(end);
+    const text = countFormat.format(clicks);
+    const bar = make('div', '', 'chart-bar');
+    bar.title = date + ' · ' + text + (clicks === 1 ? ' click' : ' clicks');
+    const fill = make('span');
+    fill.style.setProperty('--click-height', (clicks / peak * 100) + '%');
+    bar.append(fill);
+    bars.push(bar);
+    const row = make('tr');
+    row.append(make('td', date), make('td', text, 'number'));
+    rows.push(row);
+  }
+  $('#chart-bars').replaceChildren(...bars);
+  $('#chart-rows').replaceChildren(...rows);
 }
 
 async function loadLinkStats(section) {
   const status = $('#' + section + '-status');
   status.textContent = 'Loading link stats…';
+  const filtered = section === 'stats';
+  const request = filtered ? ++statsRequest : null;
+  const from = filtered ? statsFrom.value : '';
+  const to = filtered ? statsTo.value : '';
+  const query = filtered ? '?' + new URLSearchParams({ from, to, kind: statsKind.value }) : '';
   try {
-    const { apps, shortcuts } = await api('admin/stats');
-    adminStats = [...apps, ...shortcuts].sort(byClicks);
-    if (section === 'stats') renderLinkStats();
-    else {
+    const report = await api('admin/stats' + query);
+    const { apps, shortcuts } = report;
+    const links = [...apps, ...shortcuts];
+    if (filtered) {
+      if (request !== statsRequest) return;
+      adminStats = links;
+      renderLinkStats();
+      renderClickChart(report, from, to);
+    } else {
       const metrics = [
         ['Published apps', apps.filter((app) => app.visibility !== 'unpublished').length],
         ['Private shortcuts', shortcuts.length],
-        ['Tracked clicks', adminStats.reduce((sum, link) => sum + link.clicks, 0)],
+        ['Tracked clicks', links.reduce((sum, link) => sum + link.clicks, 0)],
       ];
       $('#admin-metrics').replaceChildren(...metrics.map(([label, total]) => {
         const metric = make('dl', '', 'panel');
@@ -990,7 +1057,7 @@ async function loadLinkStats(section) {
     }
     status.textContent = '';
   } catch (error) {
-    status.textContent = error.message;
+    if (!filtered || request === statsRequest) status.textContent = error.message;
   }
 }
 
@@ -1054,6 +1121,25 @@ async function loadUsers() {
 }
 
 $('#stats-search').addEventListener('input', renderLinkStats);
+$('#stats-filters').addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadLinkStats('stats');
+});
+statsKind.addEventListener('change', () => loadLinkStats('stats'));
+$('#stats-reset').addEventListener('click', () => {
+  statsFrom.value = statsTo.value = '';
+  loadLinkStats('stats');
+});
+for (const button of statsSortButtons) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.statSort;
+    statsDirection = statsSort === key ? -statsDirection : key === 'clicks' ? -1 : 1;
+    statsSort = key;
+    for (const option of statsSortButtons) option.closest('th').removeAttribute('aria-sort');
+    button.closest('th').setAttribute('aria-sort', statsDirection === 1 ? 'ascending' : 'descending');
+    renderLinkStats();
+  });
+}
 $('#user-link-search').addEventListener('input', renderUserLinks);
 $('#user-search').addEventListener('input', renderUsers);
 
