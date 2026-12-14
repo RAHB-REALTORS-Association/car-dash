@@ -9,7 +9,7 @@ import { accessIdentity } from '../lib/access.mjs';
 import { openDirectory } from '../lib/database.mjs';
 import { createDashboard } from '../lib/http.mjs';
 import { extractMetadata } from '../lib/metadata.mjs';
-import { accessTeams } from '../lib/teams.mjs';
+import { accessTeams, entraTeams } from '../lib/teams.mjs';
 
 const teamDomain = 'test.cloudflareaccess.com';
 const issuer = 'https://' + teamDomain;
@@ -79,6 +79,51 @@ test('team membership comes from the same verified Access user and known Entra g
   }
   upstream = new Response('Unavailable', { status: 503 });
   assert.equal(await resolve('validated-token', person), null);
+});
+
+test('the Entra reader uses the department of an exact enabled profile', async () => {
+  const person = { email: "j.o'neil@example.com" };
+  const profile = { mail: "J.O'Neil@example.com", accountEnabled: true, department: ' Executive Office ' };
+  let result = { value: [profile] };
+  let tokenRequests = 0;
+  let graphRequests = 0;
+  const resolve = entraTeams({
+    tenantId: 'e46e5a5c-8443-4594-9f69-de5d45663a03',
+    clientId: '0a0f5e59-a51c-4a41-b687-3c847f5c7e8e',
+    clientSecret: 'fixture-secret',
+    fetchGraph: async (url, request) => {
+      assert.equal(request.redirect, 'error');
+      if (url.hostname === 'login.microsoftonline.com') {
+        tokenRequests++;
+        assert.equal(request.body.get('scope'), 'https://graph.microsoft.com/.default');
+        assert.equal(request.body.get('grant_type'), 'client_credentials');
+        return Response.json({ access_token: 'graph-fixture', expires_in: 3600 });
+      }
+      graphRequests++;
+      assert.equal(url.origin + url.pathname, 'https://graph.microsoft.com/v1.0/users');
+      assert.equal(url.searchParams.get('$select'), 'mail,userPrincipalName,accountEnabled,department');
+      assert.equal(url.searchParams.get('$filter'), "mail eq 'j.o''neil@example.com' or userPrincipalName eq 'j.o''neil@example.com'");
+      assert.equal(request.headers.Authorization, 'Bearer graph-fixture');
+      return result instanceof Response ? result : Response.json(result);
+    },
+  });
+  assert.deepEqual(await resolve('access-token', person), [{ id: 'executive-office', name: 'Executive Office' }]);
+  result = { value: [{ ...profile, mail: null, userPrincipalName: person.email, department: 'MLS®' }] };
+  assert.deepEqual(await resolve('access-token', person), [{ id: 'mls', name: 'MLS®' }]);
+  result = { value: [{ ...profile, department: null }] };
+  assert.deepEqual(await resolve('access-token', person), []);
+  for (const invalid of [
+    { value: [{ ...profile, accountEnabled: false }] },
+    { value: [{ ...profile, mail: delegate, userPrincipalName: person.email }] },
+    { value: [profile, profile] },
+    { value: [profile], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/users?$skiptoken=fixture' },
+    new Response(null, { status: 503 }),
+  ]) {
+    result = invalid;
+    assert.equal(await resolve('access-token', person), null);
+  }
+  assert.equal(tokenRequests, 1);
+  assert.equal(graphRequests, 8);
 });
 
 test('routes enforce access and persist drafts, publications and delegated administrators', async (t) => {
