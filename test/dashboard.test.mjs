@@ -75,17 +75,20 @@ test('routes enforce access and persist drafts, publications and delegated admin
       body: JSON.stringify(body),
     });
   }
-  async function savePreferences(body, { token = 'staff', source = origin } = {}) {
-    return fetch(base + '/api/preferences', {
+  async function savePersonal(path, body, { token = 'staff', source = origin } = {}) {
+    return fetch(base + '/api/' + path, {
       method: 'POST',
       headers: { 'CF-Access-Jwt-Assertion': token, Origin: source, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
   }
+  const savePreferences = (body, options) => savePersonal('preferences', body, options);
+  const saveTags = (appId, tags, options) => savePersonal('personal-tags', { appId, tags }, options);
 
   assert.equal((await get('/healthz')).status, 200);
   assert.equal((await get('/')).status, 401);
   assert.equal((await get('/api/preferences')).status, 401);
+  assert.equal((await get('/api/personal-tags')).status, 401);
   assert.equal((await get('/', 'delegate')).status, 200);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
@@ -115,6 +118,13 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const publish = await post('apps', { ...draft, mode: 'publish' }, { token: 'delegate' });
   assert.equal(publish.status, 200);
   const published = await publish.json();
+  assert.equal((await saveTags(published.id, ['Private'], { source: 'https://other.example.com' })).status, 403);
+  assert.equal((await saveTags(published.id, ['No, commas'])).status, 400);
+  const privateTags = [{ appId: published.id, tags: ['Daily Work'] }];
+  assert.deepEqual(await (await saveTags(published.id, [' Daily  Work ', 'daily work'])).json(), privateTags);
+  assert.deepEqual(await (await get('/api/personal-tags', 'staff')).json(), privateTags);
+  assert.deepEqual(await (await get('/api/personal-tags', 'bootstrap')).json(), []);
+  assert.deepEqual(await (await get('/api/apps', 'staff')).json().then(([app]) => app.tags), ['Reporting', 'Market data']);
   assert.equal(await (await get('/api/preferences', 'staff')).json(), null);
   assert.equal((await savePreferences({ action: 'appearance', appearance: 'dark' }, { source: 'https://other.example.com' })).status, 403);
   const imported = { appearance: 'dark', favoriteIds: [published.id] };
@@ -146,6 +156,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
 
   const secondConnection = openDirectory(file);
   try {
+    assert.deepEqual(secondConnection.privateTags.get('staff', false), privateTags);
     assert.deepEqual(secondConnection.preferences.get('staff', false), settings);
     assert.equal(secondConnection.isAdmin(delegate, bootstrap), true);
     assert.equal(secondConnection.listApps()[0].title, 'Updated draft');
@@ -158,11 +169,15 @@ test('routes enforce access and persist drafts, publications and delegated admin
     secondConnection.close();
   }
   const unpublished = await (await post('unpublish', { id: revised.id, version: revised.version })).json();
+  assert.deepEqual(await (await get('/api/personal-tags', 'staff')).json(), []);
+  assert.equal((await saveTags(revised.id, ['Private'])).status, 404);
   assert.equal(unpublished.published, false);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.equal((await post('publish', { id: revised.id, version: revised.version })).status, 409);
   const republished = await (await post('publish', { id: unpublished.id, version: unpublished.version })).json();
   assert.equal(republished.published, true);
+  assert.deepEqual(await (await get('/api/personal-tags', 'staff')).json(), privateTags);
+  assert.deepEqual(await (await saveTags(republished.id, [])).json(), []);
   const updatedCard = (await (await get('/api/apps', 'staff')).json())[0];
   assert.equal(updatedCard.title, 'Updated draft');
   assert.deepEqual(updatedCard.tags, ['Draft tag']);
@@ -176,6 +191,10 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.deepEqual(await (await get('/api/apps', 'staff')).json(), []);
   assert.deepEqual(await (await get('/api/preferences', 'staff')).json(), { appearance: 'light', favoriteIds: [] });
   assert.equal((await savePreferences({ action: 'favorite', appId: restricted.id, saved: true })).status, 404);
+  assert.equal((await saveTags(restricted.id, ['Private'])).status, 404);
+  assert.deepEqual(await (await saveTags(restricted.id, ['Private'], { token: 'delegate' })).json(), [
+    { appId: restricted.id, tags: ['Private'] },
+  ]);
   assert.deepEqual(await (await savePreferences({ action: 'favorite', appId: restricted.id, saved: true }, { token: 'delegate' })).json(), {
     appearance: 'system', favoriteIds: [restricted.id],
   });
@@ -190,6 +209,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.deepEqual(await (await get('/api/preferences', 'delegate')).json(), { appearance: 'system', favoriteIds: [] });
+  assert.deepEqual(await (await get('/api/personal-tags', 'delegate')).json(), []);
 });
 
 test('existing version 1 app snapshots remain available to staff after migration', async () => {
@@ -198,10 +218,16 @@ test('existing version 1 app snapshots remain available to staff after migration
   let directory = openDirectory(file);
   try {
     const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
-    directory.db.exec('DROP TABLE user_preferences; DROP TABLE categories; ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
+    directory.db.exec(`
+      DROP TABLE personal_app_tags;
+      DROP TABLE user_preferences;
+      DROP TABLE categories;
+      ALTER TABLE apps DROP COLUMN admin_revision;
+      PRAGMA user_version = 1;
+    `);
     directory.close();
     directory = openDirectory(file);
-    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 4);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 5);
     assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');

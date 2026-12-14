@@ -1,6 +1,6 @@
 # Cornerstone Staff Dashboard
 
-A shared app directory for staff who sign in through Cloudflare Access. Search by name, task, or hostname, filter by category, and star frequently used apps. Saved apps and appearance follow each signed-in user across browsers. First use imports this browser's existing preferences when the account has no stored settings. The apps linked from the directory apply their own access rules.
+A shared app directory for staff who sign in through Cloudflare Access. Search by name, task, hostname, or tag, filter by category, and star frequently used apps. Choose **My tags** on any visible card to add private tags that you can search or filter by. Saved apps, appearance, and private tags follow each signed-in user across browsers. First use imports this browser's existing preferences when the account has no stored settings. The apps linked from the directory apply their own access rules.
 
 ## Manage the directory
 

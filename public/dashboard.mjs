@@ -72,6 +72,7 @@ const tagFilter = $('#tag-filter');
 const cards = $('#cards');
 const savedCards = $('#saved-cards');
 const empty = $('#empty');
+let personalTags;
 const filterButtons = [];
 const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps', categories: 'Manage categories' };
 
@@ -135,12 +136,32 @@ function card(app, preview = false) {
     tile.append(favorite);
   }
   const foot = make('div', '', 'card-domain');
-  foot.append(make('span', app.url ? new URL(app.url).hostname : 'App website'), draw('arrow'));
+  foot.append(make('span', app.url ? new URL(app.url).hostname : 'App website'));
+  if (!preview) {
+    const editTags = make('button', 'My tags', 'edit-personal-tags');
+    editTags.type = 'button';
+    editTags.setAttribute('aria-label', 'Edit my tags for ' + app.title);
+    editTags.disabled = !personalTags;
+    editTags.addEventListener('click', () => editPersonalTags(app));
+    foot.append(editTags);
+  }
+  foot.append(draw('arrow'));
   tile.append(make('p', app.description || (preview ? 'The description will appear here.' : ''), 'card-description'));
   if (app.tags?.length) {
     const tags = make('ul', '', 'card-tags');
     tags.setAttribute('aria-label', 'Tags');
     tags.append(...app.tags.map((tag) => make('li', tag)));
+    tile.append(tags);
+  }
+  const mine = preview ? [] : tagsFor(app);
+  if (mine.length) {
+    const tags = make('ul', '', 'card-tags');
+    tags.setAttribute('aria-label', 'My private tags');
+    for (const label of mine) {
+      const tag = make('li', '', 'private-tag');
+      tag.append(draw('lock'), make('span', label));
+      tags.append(tag);
+    }
     tile.append(tags);
   }
   tile.append(foot);
@@ -168,20 +189,32 @@ function renderCategoryControls(list) {
 }
 
 const tagKey = (label) => label.normalize('NFC').toLowerCase();
+const tagsFor = (app) => personalTags?.get(app.id) ?? [];
 
 function renderTagOptions(apps) {
-  const labels = new Map();
-  for (const app of apps) {
-    for (const tag of app.tags ?? []) {
-      const key = tagKey(tag);
-      if (!labels.has(key)) labels.set(key, tag);
-    }
-  }
   const active = tagFilter.value;
-  const sorted = [...labels].sort((first, second) => appNameOrder.compare(first[1], second[1]));
-  tagFilter.replaceChildren(new Option('All tags', ''), ...sorted.map(([value, label]) => new Option(label, value)));
-  tagFilter.value = labels.has(active) ? active : '';
-  $('#tag-control').hidden = !labels.size;
+  tagFilter.replaceChildren(new Option('All tags', ''));
+  for (const [source, label, getTags] of [
+    ['shared', 'Shared tags', (app) => app.tags ?? []],
+    ['private', 'My tags', tagsFor],
+  ]) {
+    const labels = new Map();
+    for (const app of apps) {
+      for (const tag of getTags(app)) {
+        const key = tagKey(tag);
+        if (!labels.has(key)) labels.set(key, tag);
+      }
+    }
+    if (!labels.size) continue;
+    const group = make('optgroup');
+    group.label = label;
+    const sorted = [...labels].sort((first, second) => appNameOrder.compare(first[1], second[1]));
+    group.append(...sorted.map(([value, title]) => new Option(title, source + ':' + value)));
+    tagFilter.append(group);
+  }
+  tagFilter.value = active;
+  if (tagFilter.selectedIndex < 0) tagFilter.selectedIndex = 0;
+  $('#tag-control').hidden = tagFilter.options.length === 1;
 }
 
 function renderCards() {
@@ -190,10 +223,12 @@ function renderCards() {
   const tag = tagFilter.value;
   const query = tagKey(search.value.trim()).split(/\s+/);
   const visible = source.filter((app) => {
-    const tags = app.tags ?? [];
-    const searchable = tagKey([app.title, app.description, app.url, categories.get(app.category), ...tags].join(' '));
+    const shared = app.tags ?? [];
+    const mine = tagsFor(app);
+    const searchable = tagKey([app.title, app.description, app.url, categories.get(app.category), ...shared, ...mine].join(' '));
     return (category === 'all' || category === app.category) &&
-      (!tag || tags.some((label) => tagKey(label) === tag)) &&
+      (!tag || shared.some((label) => 'shared:' + tagKey(label) === tag) ||
+        mine.some((label) => 'private:' + tagKey(label) === tag)) &&
       query.every((word) => searchable.includes(word));
   });
   for (const button of filterButtons) button.setAttribute('aria-pressed', String(button.dataset.category === category));
@@ -216,6 +251,61 @@ function renderCards() {
 }
 search.addEventListener('input', renderCards);
 tagFilter.addEventListener('change', renderCards);
+
+const personalTagDialog = $('#personal-tag-dialog');
+const personalTagInput = $('#personal-tag-input');
+const personalTagError = $('#personal-tag-error');
+const personalTagStatus = $('#personal-tag-status');
+const savePersonalTags = $('#save-personal-tags');
+const cancelPersonalTags = $('#cancel-personal-tags');
+let taggingApp;
+
+function editPersonalTags(app) {
+  taggingApp = app.id;
+  $('#personal-tag-title').textContent = 'My tags for ' + app.title;
+  personalTagInput.value = tagsFor(app).join(', ');
+  personalTagError.textContent = '';
+  personalTagStatus.textContent = '';
+  personalTagDialog.showModal();
+  personalTagInput.focus();
+}
+
+function applyPersonalTags(entries) {
+  personalTags = new Map(entries.map(({ appId, tags }) => [appId, tags]));
+  if (!$('#browse').hidden) renderCards();
+}
+
+async function loadPersonalTags() {
+  try {
+    applyPersonalTags(await api('personal-tags'));
+  } catch {
+    personalTagStatus.textContent = 'Could not load your private tags. Reload to try again.';
+  }
+}
+
+cancelPersonalTags.addEventListener('click', () => personalTagDialog.close());
+personalTagDialog.addEventListener('cancel', (event) => {
+  if (savePersonalTags.disabled) event.preventDefault();
+});
+$('#personal-tag-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (savePersonalTags.disabled) return;
+  const tags = personalTagInput.value.split(',').map((tag) => tag.trim()).filter(Boolean);
+  personalTagError.textContent = '';
+  savePersonalTags.disabled = cancelPersonalTags.disabled = personalTagInput.disabled = true;
+  try {
+    applyPersonalTags(await api('personal-tags', { appId: taggingApp, tags }));
+    personalTagDialog.close();
+    const tile = [...savedCards.children, ...cards.children].find((item) => item.dataset.appId === taggingApp);
+    (tile?.querySelector('.edit-personal-tags') ?? search).focus();
+    personalTagStatus.textContent = 'Private tags saved.';
+  } catch (error) {
+    personalTagError.textContent = error.message;
+  } finally {
+    savePersonalTags.disabled = cancelPersonalTags.disabled = personalTagInput.disabled = false;
+    if (personalTagDialog.open) personalTagInput.focus();
+  }
+});
 
 const sidebar = $('#sidebar');
 const menu = $('#menu');
@@ -758,6 +848,7 @@ show('directory');
 Promise.all([
   loadDirectory(),
   loadPreferences(),
+  loadPersonalTags(),
   api('session').then(({ email, admin }) => {
     currentEmail = email;
     $('[data-admin]').hidden = !admin;

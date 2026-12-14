@@ -127,8 +127,13 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
 .card-description { color: var(--muted); margin: 11px 0; font-size: .86rem; overflow-wrap: anywhere; }
 .card-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 11px; padding: 0; list-style: none; }
 .card-tags li { padding: 2px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--text); font-size: .73rem; overflow-wrap: anywhere; }
+.card-tags .private-tag { background: transparent; box-shadow: inset 0 0 0 1px var(--border); display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.private-tag svg { width: 12px; height: 12px; color: var(--muted); }
 .card-domain { border-top: 1px solid var(--border); margin-top: auto; padding-top: 10px; display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 .card-domain svg { width: 16px; height: 16px; color: var(--accent); }
+.card-domain > span:first-child { min-width: 0; align-self: center; margin-right: auto; }
+.edit-personal-tags { position: relative; z-index: 1; padding: 0 6px; min-height: 24px; white-space: nowrap; border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
+.edit-personal-tags:hover { color: var(--accent); background: var(--accent-soft); }
 .launch { color: inherit; text-decoration: none; }
 .launch::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 .launch:focus-visible { outline: none; }
@@ -164,8 +169,8 @@ textarea { resize: vertical; }
 .admins li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .admins small { color: var(--muted); }
 #category-list small { display: block; }
-#category-dialog { width: min(30rem, calc(100% - 32px)); padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
-#category-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.edit-dialog { width: min(30rem, calc(100% - 32px)); padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.edit-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 #category-dialog .lede:empty { display: none; }
 .category-dialog-field { display: grid; gap: 5px; margin-top: 12px; }
 @media (max-width: 1120px) {
