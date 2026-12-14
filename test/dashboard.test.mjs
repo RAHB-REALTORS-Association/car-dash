@@ -78,6 +78,12 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await get('/', 'delegate')).status, 200);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
+  assert.equal((await get('/api/admin/categories', 'staff')).status, 403);
+  assert.equal((await post('categories', { action: 'create', name: 'Membership' }, { token: 'staff' })).status, 403);
+  const createdCategory = await (await post('categories', { action: 'create', name: 'Membership' })).json();
+  assert.equal(createdCategory.at(-1).name, 'Membership');
+  const publicCategories = await (await get('/api/categories', 'staff')).json();
+  assert.deepEqual(publicCategories.at(-1), { id: createdCategory.at(-1).id, name: 'Membership' });
   assert.equal((await post('metadata', card, { token: 'delegate' })).status, 403);
   assert.equal(await (await get('/api/session', 'bootstrap')).json().then((session) => session.admin), true);
   assert.equal((await post('grant', { email: delegate }, { source: 'https://different.example.com' })).status, 403);
@@ -113,7 +119,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
     assert.equal(secondConnection.isAdmin(delegate, bootstrap), true);
     assert.equal(secondConnection.listApps()[0].title, 'Updated draft');
     assert.equal(secondConnection.published()[0].title, card.title);
-    assert.equal(secondConnection.db.prepare('SELECT count(*) AS count FROM audit_events').get().count, 4);
+    assert.equal(secondConnection.db.prepare('SELECT count(*) AS count FROM audit_events').get().count, 5);
     assert.deepEqual(secondConnection.importApps([card], { mode: 'publish', actor: 'operator:cli' }), {
       added: [], skipped: [card.url],
     });
@@ -155,10 +161,10 @@ test('existing version 1 app snapshots remain available to staff after migration
   let directory = openDirectory(file);
   try {
     const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
-    directory.db.exec('ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
+    directory.db.exec('DROP TABLE categories; ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
     directory.close();
     directory = openDirectory(file);
-    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 3);
     assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');
@@ -166,6 +172,46 @@ test('existing version 1 app snapshots remain available to staff after migration
   } finally {
     directory.close();
     await rm(dir, { force: true, recursive: true });
+  }
+});
+
+test('category retirement requires a replacement and preserves the publication and draft', () => {
+  const directory = openDirectory(':memory:');
+  try {
+    const change = (input) => directory.changeCategory(input, bootstrap);
+    const [operations, productivity, documents, it] = directory.listCategories();
+    const shared = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
+    directory.saveApp({ ...card, category: productivity.id }, {
+      id: shared.id, version: shared.version, mode: 'draft', actor: bootstrap,
+    });
+    const restricted = directory.saveApp({ ...card, url: 'https://admin.example.com/', visibility: 'admins' }, {
+      mode: 'publish', actor: bootstrap,
+    });
+    const draftOnly = directory.saveApp({ ...card, url: 'https://draft.example.com/', category: documents.id }, {
+      mode: 'draft', actor: bootstrap,
+    });
+    assert.throws(() => change({ action: 'retire', id: operations.id }), /different active category/);
+    assert.throws(() => change({ action: 'retire', id: operations.id, replacementId: operations.id }), /different active category/);
+    assert.throws(() => change({ action: 'retire', id: documents.id }), /different active category/);
+    assert.throws(() => change({ action: 'rename', id: documents.id, name: ' operations ' }), /already exists/);
+    const renamed = change({ action: 'rename', id: it.id, name: 'Infrastructure' });
+    assert.equal(renamed.at(-1).name, 'Infrastructure');
+    assert.equal(change({ action: 'move', id: it.id, direction: -1 }).at(-2).id, it.id);
+    const rows = change({ action: 'retire', id: operations.id, replacementId: it.id });
+    assert.equal(rows.find((item) => item.id === it.id).appCount, 2);
+    assert.deepEqual(directory.published().map(({ id, category }) => [id, category]), [[shared.id, it.id]]);
+    assert.deepEqual(directory.published(true).map(({ id, category }) => [id, category]), [[shared.id, it.id], [restricted.id, it.id]]);
+    assert.equal(directory.listApps().find(({ id }) => id === shared.id).category, productivity.id);
+    assert.equal(directory.db.prepare('SELECT count(*) AS count FROM revisions').get().count, 2);
+    assert.throws(() => directory.saveApp(card, { mode: 'publish', actor: bootstrap }), /active app category/);
+    change({ action: 'retire', id: it.id, replacementId: documents.id });
+    assert.equal(directory.published()[0].category, documents.id);
+    change({ action: 'retire', id: documents.id, replacementId: productivity.id });
+    assert.equal(directory.publish(draftOnly.id, draftOnly.version, bootstrap).category, productivity.id);
+    const spare = change({ action: 'create', name: 'Unused' }).at(-1);
+    assert.equal(change({ action: 'retire', id: spare.id }).some((item) => item.id === spare.id), false);
+  } finally {
+    directory.close();
   }
 });
 

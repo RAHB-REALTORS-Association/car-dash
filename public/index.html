@@ -23,6 +23,7 @@
       <div class="nav-group" data-admin hidden>
         <p>Administration</p>
         <button data-view="manage" data-nav><span data-icon="grid"></span>Manage apps</button>
+        <button data-view="categories" data-nav><span data-icon="categories"></span>Manage categories</button>
         <button data-view="add" data-nav><span data-icon="plus"></span>Add an app</button>
         <button data-view="access" data-nav><span data-icon="users"></span>Administrator access</button>
       </div>
@@ -91,7 +92,7 @@
               <label for="app-description">Description</label>
               <textarea id="app-description" rows="3" maxlength="180" placeholder="Describe what staff can do in this app."></textarea>
               <label for="app-category">Category</label>
-              <select id="app-category"></select>
+              <select id="app-category" required></select>
               <div class="tags-control">
                 <label for="app-tags">Tags</label>
                 <input id="app-tags" maxlength="520" aria-describedby="tags-help">
@@ -149,6 +150,42 @@
           </div>
         </div>
       </section>
+      <section id="categories" hidden>
+        <h1>Manage categories</h1>
+        <p class="lede">Set the names and order of the category filters in the staff directory.</p>
+        <div class="access-panels">
+          <form id="add-category" class="panel">
+            <label for="new-category-name">New category name</label>
+            <div class="form-line">
+              <input id="new-category-name" required maxlength="48">
+              <button class="primary" type="submit">Add category</button>
+            </div>
+          </form>
+          <div class="panel">
+            <p id="category-status" class="form-status" role="status"></p>
+            <ol class="admins" id="category-list"></ol>
+          </div>
+        </div>
+      </section>
+      <dialog id="category-dialog" aria-labelledby="category-dialog-title">
+        <form id="category-form">
+          <h2 id="category-dialog-title"></h2>
+          <p id="category-dialog-help" class="lede"></p>
+          <label id="category-rename-field" class="category-dialog-field" hidden>
+            Category name
+            <input id="rename-category-name" maxlength="48">
+          </label>
+          <label id="category-replacement-field" class="category-dialog-field" hidden>
+            Replacement category
+            <select id="replacement-category"></select>
+          </label>
+          <p id="category-dialog-error" class="form-status" role="alert"></p>
+          <div class="actions">
+            <button class="secondary" id="cancel-category" type="button">Cancel</button>
+            <button class="primary" id="submit-category" type="submit"></button>
+          </div>
+        </form>
+      </dialog>
     </main>
   </div>
 </body>
