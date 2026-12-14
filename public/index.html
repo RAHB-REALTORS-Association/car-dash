@@ -42,6 +42,7 @@
     </header>
     <main id="content" tabindex="-1">
       <p id="preference-status" class="form-status" role="status"></p>
+      <p id="personal-tag-status" class="form-status" role="status"></p>
       <section id="browse">
         <div class="intro">
           <div class="intro-inner">
@@ -168,7 +169,20 @@
           </div>
         </div>
       </section>
-      <dialog id="category-dialog" aria-labelledby="category-dialog-title">
+      <dialog id="personal-tag-dialog" class="edit-dialog" aria-labelledby="personal-tag-title">
+        <form id="personal-tag-form">
+          <h2 id="personal-tag-title"></h2>
+          <p class="lede" id="personal-tag-help">Only you can see these tags. Separate tags with commas. Clear the field to remove them.</p>
+          <label for="personal-tag-input">My tags</label>
+          <input id="personal-tag-input" aria-describedby="personal-tag-help" maxlength="502" autocomplete="off">
+          <p id="personal-tag-error" class="form-status" role="alert"></p>
+          <div class="actions">
+            <button class="secondary" id="cancel-personal-tags" type="button">Cancel</button>
+            <button class="primary" id="save-personal-tags" type="submit">Save tags</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="category-dialog" class="edit-dialog" aria-labelledby="category-dialog-title">
         <form id="category-form">
           <h2 id="category-dialog-title"></h2>
           <p id="category-dialog-help" class="lede"></p>
