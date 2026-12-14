@@ -87,16 +87,25 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await post('revoke', { email: bootstrap }, { token: 'delegate' })).status, 409);
 
   assert.equal((await post('apps', { ...card, logo: 'data:image/png;base64,xxxx', mode: 'publish' })).status, 400);
-  const draft = await (await post('apps', { ...card, mode: 'draft' }, { token: 'delegate' })).json();
+  assert.equal((await post('apps', { ...card, mode: 'draft', tags: 'Reporting' })).status, 400);
+  assert.equal((await post('apps', { ...card, mode: 'draft', tags: ['a,b'] })).status, 400);
+  const draft = await (await post('apps', {
+    ...card, mode: 'draft', tags: [' Reporting ', 'reporting', 'Market   data'],
+  }, { token: 'delegate' })).json();
   assert.ok(draft.id);
+  assert.deepEqual(draft.tags, ['Reporting', 'Market data']);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   const publish = await post('apps', { ...draft, mode: 'publish' }, { token: 'delegate' });
   assert.equal(publish.status, 200);
   const published = await publish.json();
   assert.equal((await post('apps', { ...draft, mode: 'draft' })).status, 409);
   assert.equal((await post('apps', { ...card, mode: 'publish' })).status, 409);
-  const revised = await (await post('apps', { ...published, title: 'Updated draft', mode: 'draft' })).json();
-  assert.equal((await (await get('/api/apps', 'delegate')).json())[0].title, card.title);
+  const revised = await (await post('apps', {
+    ...published, title: 'Updated draft', tags: ['Draft tag'], mode: 'draft',
+  })).json();
+  const staffCard = (await (await get('/api/apps', 'staff')).json())[0];
+  assert.equal(staffCard.title, card.title);
+  assert.deepEqual(staffCard.tags, ['Reporting', 'Market data']);
   assert.equal(revised.title, 'Updated draft');
 
   const secondConnection = openDirectory(file);
@@ -117,7 +126,9 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await post('publish', { id: revised.id, version: revised.version })).status, 409);
   const republished = await (await post('publish', { id: unpublished.id, version: unpublished.version })).json();
   assert.equal(republished.published, true);
-  assert.equal((await (await get('/api/apps', 'delegate')).json())[0].title, 'Updated draft');
+  const updatedCard = (await (await get('/api/apps', 'staff')).json())[0];
+  assert.equal(updatedCard.title, 'Updated draft');
+  assert.deepEqual(updatedCard.tags, ['Draft tag']);
   assert.equal((await post('apps', { ...republished, mode: 'publish', visibility: 'other' })).status, 400);
   const restrictedDraft = await (await post('apps', { ...republished, mode: 'draft', visibility: 'admins' })).json();
   assert.equal(restrictedDraft.visibility, 'admins');
@@ -148,9 +159,10 @@ test('existing version 1 app snapshots remain available to staff after migration
     directory.close();
     directory = openDirectory(file);
     assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 2);
-    assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff' }]);
+    assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');
+    assert.deepEqual(directory.listApps()[0].tags, []);
   } finally {
     directory.close();
     await rm(dir, { force: true, recursive: true });
