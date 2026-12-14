@@ -314,9 +314,32 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.deepEqual(stats.apps.find(({ id }) => id === promoted.appId), {
     id: promoted.appId, title: adminEdit.title, url: adminEdit.url, clicks: 2, visibility: 'staff',
   });
+  assert.deepEqual(stats.timeline, [{ day: stats.today, clicks: 4 }]);
+  // Version 7 recorded totals without dates. Keep them in all-time totals only.
+  directory.db.prepare('UPDATE apps SET clicks = clicks + 5 WHERE id = ?').run(promoted.appId);
+  const dateQuery = '/api/admin/stats?kind=app&from=' + stats.today + '&to=' + stats.today;
+  const dates = await (await get(dateQuery, 'bootstrap')).json();
+  assert.equal(dates.apps.find(({ id }) => id === promoted.appId).clicks, 2);
+  assert.deepEqual(dates.timeline, [{ day: stats.today, clicks: 4 }]);
+  assert.deepEqual(dates.shortcuts, []);
+  const past = await (await get('/api/admin/stats?to=2000-01-01', 'bootstrap')).json();
+  assert.ok(past.apps.every(({ clicks }) => clicks === 0));
+  assert.deepEqual(past.timeline, []);
+  assert.equal((await get('/api/admin/stats?from=2026-02-30', 'bootstrap')).status, 400);
+  assert.equal((await get('/api/admin/stats?from=2026-12-15&to=2026-12-14', 'bootstrap')).status, 400);
+  assert.equal((await get('/api/admin/stats?kind=other', 'bootstrap')).status, 400);
+  assert.equal((await get(dateQuery, 'staff')).status, 403);
   assert.equal((await (await get('/api/admin/users', 'bootstrap')).json()).find((user) => user.email === 'employee@example.com').shortcutCount, 0);
   const [temporary] = await (await saveShortcut({ action: 'create', title: 'Remove me', url: 'https://example.com/' })).json();
+  assert.equal((await launch('shortcut', temporary.id, 'staff')).status, 302);
+  const privateStats = await (await get('/api/admin/stats?kind=shortcut', 'bootstrap')).json();
+  assert.deepEqual(privateStats.apps, []);
+  assert.deepEqual(privateStats.timeline, [{ day: stats.today, clicks: 1 }]);
+  assert.deepEqual(privateStats.shortcuts, [{ id: temporary.id, title: temporary.title, url: temporary.url, clicks: 1 }]);
+  const lifetime = await (await get('/api/admin/stats?kind=app', 'bootstrap')).json();
+  assert.equal(lifetime.apps.find(({ id }) => id === promoted.appId).clicks, 7);
   assert.equal((await manage({ ...temporary, action: 'remove' })).status, 200);
+  assert.deepEqual((await (await get('/api/admin/stats?kind=shortcut', 'bootstrap')).json()).timeline, []);
   assert.deepEqual(await (await get('/api/shortcuts', 'staff')).json(), []);
 });
 
@@ -327,6 +350,7 @@ test('existing version 1 app snapshots remain available to staff after migration
   try {
     const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
     directory.db.exec(`
+      DROP TABLE link_click_days;
       DROP TABLE dashboard_users;
       DROP TABLE personal_links;
       DROP TABLE personal_app_tags;
@@ -338,7 +362,7 @@ test('existing version 1 app snapshots remain available to staff after migration
     `);
     directory.close();
     directory = openDirectory(file);
-    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 7);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 8);
     assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');
