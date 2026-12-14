@@ -222,6 +222,7 @@ function renderCards() {
   renderTagOptions(source);
   const tag = tagFilter.value;
   const query = tagKey(search.value.trim()).split(/\s+/);
+  const shortcutCount = renderShortcuts(view === 'directory' && category === 'all' && !tag, query);
   const visible = source.filter((app) => {
     const shared = app.tags ?? [];
     const mine = tagsFor(app);
@@ -242,15 +243,146 @@ function renderCards() {
   cards.replaceChildren(...other);
   $('#saved-section').hidden = !saved.length;
   $('#other-section').hidden = !other.length;
-  $('#other-title').hidden = !saved.length;
-  $('#result-count').textContent = visible.length + (visible.length === 1 ? ' app' : ' apps');
-  empty.hidden = visible.length > 0;
+  $('#other-title').hidden = !saved.length && !shortcutCount;
+  const linkCount = shortcutCount ? ' · ' + shortcutCount + (shortcutCount === 1 ? ' shortcut' : ' shortcuts') : '';
+  $('#result-count').textContent = visible.length + (visible.length === 1 ? ' app' : ' apps') + linkCount;
+  empty.hidden = visible.length + shortcutCount > 0;
   empty.textContent = directoryMessage || (view === 'saved' && !favoriteIds.size
     ? 'Save apps with the star on each card to see them here.'
-    : published.length ? 'No apps match. Try a different search or filter.' : 'The directory has no published apps yet.');
+    : published.length || (view === 'directory' && shortcuts.length)
+      ? 'No results match. Try a different search or filter.'
+      : 'The directory has no published apps yet.');
 }
 search.addEventListener('input', renderCards);
 tagFilter.addEventListener('change', renderCards);
+
+const shortcutSection = $('#shortcuts-section');
+const shortcutCards = $('#shortcut-cards');
+const addShortcut = $('#add-shortcut');
+const shortcutStatus = $('#shortcut-status');
+const shortcutDialog = $('#shortcut-dialog');
+const shortcutForm = $('#shortcut-form');
+const shortcutName = $('#shortcut-name');
+const shortcutUrl = $('#shortcut-url');
+const shortcutError = $('#shortcut-error');
+const saveShortcut = $('#save-shortcut');
+const cancelShortcut = $('#cancel-shortcut');
+const removeShortcut = $('#start-shortcut-removal');
+let shortcuts = [];
+let editingShortcut;
+
+function shortcutCard(shortcut) {
+  const tile = make('article', '', 'shortcut-card');
+  tile.dataset.shortcutId = shortcut.id;
+  const mark = make('span', '', 'app-mark');
+  mark.append(draw('link'));
+  const heading = make('h3');
+  const launch = make('a', shortcut.title, 'launch');
+  launch.href = shortcut.url;
+  launch.target = '_blank';
+  launch.rel = 'noopener noreferrer';
+  launch.append(make('span', ' (opens in a new tab)', 'sr-only'));
+  heading.append(launch);
+  const details = make('div');
+  details.append(heading, make('p', new URL(shortcut.url).host));
+  const edit = make('button', '', 'icon-button');
+  edit.type = 'button';
+  edit.title = 'Edit shortcut';
+  edit.setAttribute('aria-label', 'Edit shortcut ' + shortcut.title);
+  edit.append(draw('pen'));
+  edit.addEventListener('click', () => openShortcut(shortcut));
+  tile.append(mark, details, edit);
+  return tile;
+}
+
+function renderShortcuts(show, query) {
+  shortcutSection.hidden = !show;
+  if (!show) return 0;
+  const matches = shortcuts.filter(({ title, url }) => {
+    const searchable = tagKey(title + ' ' + url);
+    return query.every((word) => searchable.includes(word));
+  });
+  shortcutCards.replaceChildren(...matches.map(shortcutCard));
+  shortcutCards.hidden = !matches.length;
+  return matches.length;
+}
+
+function applyShortcuts(links) {
+  shortcuts = links.sort((a, b) => appNameOrder.compare(a.title, b.title));
+  if (!$('#browse').hidden) renderCards();
+}
+
+async function loadShortcuts() {
+  try {
+    applyShortcuts(await api('shortcuts'));
+    addShortcut.disabled = false;
+  } catch {
+    shortcutStatus.textContent = 'Could not load your shortcuts. Reload to try again.';
+  }
+}
+
+function confirmShortcutRemoval(confirming) {
+  shortcutForm.noValidate = confirming;
+  $('#shortcut-dialog-title').textContent = confirming ? 'Remove shortcut' : editingShortcut ? 'Edit shortcut' : 'Add shortcut';
+  $('#shortcut-fields').hidden = $('#shortcut-help').hidden = confirming;
+  const help = $('#shortcut-remove-help');
+  help.hidden = !confirming;
+  help.textContent = confirming ? 'Remove “' + editingShortcut.title + '” from your shortcuts?' : '';
+  removeShortcut.hidden = confirming || !editingShortcut;
+  saveShortcut.textContent = confirming ? 'Remove shortcut' : 'Save shortcut';
+  shortcutError.textContent = '';
+}
+
+function openShortcut(shortcut) {
+  editingShortcut = shortcut;
+  shortcutName.value = shortcut?.title ?? '';
+  shortcutUrl.value = shortcut?.url ?? '';
+  shortcutStatus.textContent = '';
+  confirmShortcutRemoval(false);
+  shortcutDialog.showModal();
+  shortcutName.focus();
+}
+
+addShortcut.addEventListener('click', () => openShortcut());
+removeShortcut.addEventListener('click', () => {
+  confirmShortcutRemoval(true);
+  cancelShortcut.focus();
+});
+cancelShortcut.addEventListener('click', () => {
+  if (!shortcutForm.noValidate) shortcutDialog.close();
+  else {
+    confirmShortcutRemoval(false);
+    removeShortcut.focus();
+  }
+});
+shortcutDialog.addEventListener('cancel', (event) => {
+  if (saveShortcut.disabled) event.preventDefault();
+});
+shortcutForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (saveShortcut.disabled) return;
+  const action = shortcutForm.noValidate ? 'remove' : editingShortcut ? 'edit' : 'create';
+  const input = {
+    action, id: editingShortcut?.id, version: editingShortcut?.version,
+    title: shortcutName.value, url: shortcutUrl.value,
+  };
+  shortcutError.textContent = '';
+  saveShortcut.disabled = cancelShortcut.disabled = removeShortcut.disabled = true;
+  shortcutName.readOnly = shortcutUrl.readOnly = true;
+  try {
+    applyShortcuts(await api('shortcuts', input));
+    shortcutDialog.close();
+    const tile = [...shortcutCards.children].find((item) => item.dataset.shortcutId === input.id);
+    (tile?.querySelector('button') ?? addShortcut).focus();
+    shortcutStatus.textContent = action === 'remove' ? 'Shortcut removed.' : 'Shortcut saved.';
+  } catch (error) {
+    shortcutError.textContent = error.message;
+  } finally {
+    saveShortcut.disabled = cancelShortcut.disabled = removeShortcut.disabled = false;
+    shortcutName.readOnly = shortcutUrl.readOnly = false;
+    if (shortcutDialog.open) (shortcutForm.noValidate ? cancelShortcut : shortcutName).focus();
+  }
+});
 
 const personalTagDialog = $('#personal-tag-dialog');
 const personalTagInput = $('#personal-tag-input');
@@ -849,6 +981,7 @@ Promise.all([
   loadDirectory(),
   loadPreferences(),
   loadPersonalTags(),
+  loadShortcuts(),
   api('session').then(({ email, admin }) => {
     currentEmail = email;
     $('[data-admin]').hidden = !admin;

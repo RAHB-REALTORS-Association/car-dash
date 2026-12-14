@@ -4,6 +4,8 @@ A shared app directory for staff who sign in through Cloudflare Access. Search b
 
 ## Manage the directory
 
+Staff can use **My shortcuts** in the app directory to add private web links. Shortcuts follow each signed-in user across browsers and appear in directory search.
+
 In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. Choose **All signed-in staff** or **Admins only** for directory visibility. **Save draft** keeps the currently published card and its visibility intact. **Publish** applies the saved audience, and **Unpublish** hides the card while keeping its draft and publication history. Linked tools enforce their own access rules.
 
 **Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.
