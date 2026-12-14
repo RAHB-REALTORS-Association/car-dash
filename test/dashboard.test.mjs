@@ -9,6 +9,7 @@ import { accessIdentity } from '../lib/access.mjs';
 import { openDirectory } from '../lib/database.mjs';
 import { createDashboard } from '../lib/http.mjs';
 import { extractMetadata } from '../lib/metadata.mjs';
+import { accessTeams } from '../lib/teams.mjs';
 
 const teamDomain = 'test.cloudflareaccess.com';
 const issuer = 'https://' + teamDomain;
@@ -44,6 +45,42 @@ test('Access validates the issuer, audience, signature, time, type and email', a
   assert.equal(await identity(), null);
 });
 
+test('team membership comes from the same verified Access user and known Entra group IDs', async () => {
+  const itGroup = '14cb3d2b-0530-4ace-bb84-b4355053f549';
+  const testGroups = [
+    ['finance', 'Finance', 'db13c5a5-8281-482d-857c-42b44a0819a9'],
+    ['it', 'Information Technology', itGroup],
+  ];
+  const provider = 'test-entra-provider';
+  const person = { subject: 'verified-user', email: delegate };
+  const profile = {
+    user_uuid: person.subject, email: 'Staff@Example.COM', idp: { type: 'azureAD', id: provider },
+    groups: [{ id: itGroup.toUpperCase(), name: 'Renamed team' }, { id: 'different-id', name: 'Finance' }],
+  };
+  let upstream = Response.json(profile);
+  const resolve = accessTeams(teamDomain, {
+    provider, teams: testGroups,
+    fetchIdentity: async (endpoint, init) => {
+      assert.equal(endpoint.href, issuer + '/cdn-cgi/access/get-identity');
+      assert.equal(init.headers.Cookie, 'CF_Authorization=validated-token');
+      assert.equal(init.redirect, 'error');
+      return upstream;
+    },
+  });
+  assert.deepEqual(await resolve('validated-token', person), [{ id: 'it', name: 'Information Technology' }]);
+  upstream = Response.json({ ...profile, groups: [] });
+  assert.deepEqual(await resolve('validated-token', person), []);
+  for (const change of [
+    { user_uuid: 'another-user' }, { email: bootstrap }, { groups: undefined },
+    { idp: { type: 'onetimepin', id: provider } }, { idp: { type: 'azureAD', id: 'other-tenant' } },
+  ]) {
+    upstream = Response.json({ ...profile, ...change });
+    assert.equal(await resolve('validated-token', person), null);
+  }
+  upstream = new Response('Unavailable', { status: 503 });
+  assert.equal(await resolve('validated-token', person), null);
+});
+
 test('routes enforce access and persist drafts, publications and delegated administrators', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'car-dash-test-'));
   const file = join(dir, 'db.sqlite');
@@ -55,6 +92,8 @@ test('routes enforce access and persist drafts, publications and delegated admin
       return email ? { email, subject: token } : null;
     },
     lookup: async () => ({ title: 'Fetched App' }),
+    resolveTeams: async (token, { subject }) => token === subject && subject === 'staff'
+      ? [{ id: 'it', name: 'Information Technology' }] : null,
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -88,6 +127,9 @@ test('routes enforce access and persist drafts, publications and delegated admin
 
   assert.equal((await get('/healthz')).status, 200);
   assert.equal((await get('/')).status, 401);
+  assert.equal((await get('/api/teams')).status, 401);
+  assert.deepEqual(await (await get('/api/teams', 'staff')).json(), { teams: [{ id: 'it', name: 'Information Technology' }] });
+  assert.deepEqual(await (await get('/api/teams', 'bootstrap')).json(), { teams: null });
   assert.equal((await get('/api/preferences')).status, 401);
   assert.equal((await get('/api/personal-tags')).status, 401);
   assert.equal((await get('/api/shortcuts')).status, 401);

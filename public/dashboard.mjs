@@ -982,6 +982,12 @@ Promise.all([
   loadPreferences(),
   loadPersonalTags(),
   loadShortcuts(),
+  api('teams').then(({ teams }) => {
+    if (!teams?.length) return;
+    const membership = $('#directory-teams');
+    membership.textContent = (teams.length === 1 ? 'Your team · ' : 'Your teams · ') + teams.map(({ name }) => name).join(', ');
+    membership.hidden = false;
+  }).catch(() => {}),
   api('session').then(({ email, admin }) => {
     currentEmail = email;
     $('[data-admin]').hidden = !admin;
