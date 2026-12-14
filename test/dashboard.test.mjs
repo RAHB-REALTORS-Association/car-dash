@@ -33,7 +33,7 @@ test('Access validates the issuer, audience, signature, time, type and email', a
     expiry = '1h', starts = '0s', key = privateKey } = {}) => new SignJWT({ email, type })
     .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setAudience(intended).setIssuer(from)
     .setSubject('identity').setExpirationTime(expiry).setNotBefore(starts).sign(key);
-  assert.equal(await identity(await sign()), bootstrap);
+  assert.deepEqual(await identity(await sign()), { email: bootstrap, subject: 'identity' });
   for (const options of [
     { intended: 'different' }, { from: 'https://example.com' },
     { expiry: '1h ago', starts: '2h ago' }, { starts: '1h' }, { email: {} },
@@ -50,7 +50,10 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const directory = openDirectory(file);
   const server = createDashboard({
     directory, bootstrap, origin,
-    identity: async (token) => ({ bootstrap, delegate, staff: 'employee@example.com' })[token] ?? null,
+    identity: async (token) => {
+      const email = new Map([['bootstrap', bootstrap], ['delegate', delegate], ['staff', 'employee@example.com']]).get(token);
+      return email ? { email, subject: token } : null;
+    },
     lookup: async () => ({ title: 'Fetched App' }),
   });
   server.listen(0, '127.0.0.1');
@@ -72,9 +75,17 @@ test('routes enforce access and persist drafts, publications and delegated admin
       body: JSON.stringify(body),
     });
   }
+  async function savePreferences(body, { token = 'staff', source = origin } = {}) {
+    return fetch(base + '/api/preferences', {
+      method: 'POST',
+      headers: { 'CF-Access-Jwt-Assertion': token, Origin: source, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
 
   assert.equal((await get('/healthz')).status, 200);
   assert.equal((await get('/')).status, 401);
+  assert.equal((await get('/api/preferences')).status, 401);
   assert.equal((await get('/', 'delegate')).status, 200);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
@@ -104,6 +115,25 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const publish = await post('apps', { ...draft, mode: 'publish' }, { token: 'delegate' });
   assert.equal(publish.status, 200);
   const published = await publish.json();
+  assert.equal(await (await get('/api/preferences', 'staff')).json(), null);
+  assert.equal((await savePreferences({ action: 'appearance', appearance: 'dark' }, { source: 'https://other.example.com' })).status, 403);
+  const imported = { appearance: 'dark', favoriteIds: [published.id] };
+  assert.deepEqual(await (await savePreferences({
+    action: 'import', appearance: 'dark', favoriteUrls: [card.url],
+  })).json(), imported);
+  assert.deepEqual(await (await savePreferences({
+    action: 'import', appearance: 'light', favoriteUrls: [],
+  })).json(), imported);
+  assert.equal(await (await get('/api/preferences', 'delegate')).json(), null);
+  assert.deepEqual(await (await savePreferences({ action: 'appearance', appearance: 'light' })).json(), {
+    appearance: 'light', favoriteIds: [published.id],
+  });
+  assert.deepEqual(await (await savePreferences({ action: 'favorite', appId: published.id, saved: false })).json(), {
+    appearance: 'light', favoriteIds: [],
+  });
+  const settings = { appearance: 'light', favoriteIds: [published.id] };
+  assert.deepEqual(await (await savePreferences({ action: 'favorite', appId: published.id, saved: true })).json(), settings);
+  assert.deepEqual(await (await get('/api/preferences', 'staff')).json(), settings);
   assert.equal((await post('apps', { ...draft, mode: 'draft' })).status, 409);
   assert.equal((await post('apps', { ...card, mode: 'publish' })).status, 409);
   const revised = await (await post('apps', {
@@ -116,6 +146,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
 
   const secondConnection = openDirectory(file);
   try {
+    assert.deepEqual(secondConnection.preferences.get('staff', false), settings);
     assert.equal(secondConnection.isAdmin(delegate, bootstrap), true);
     assert.equal(secondConnection.listApps()[0].title, 'Updated draft');
     assert.equal(secondConnection.published()[0].title, card.title);
@@ -143,6 +174,11 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const restricted = await (await post('apps', { ...restrictedDraft, mode: 'publish' })).json();
   assert.equal(restricted.publishedVisibility, 'admins');
   assert.deepEqual(await (await get('/api/apps', 'staff')).json(), []);
+  assert.deepEqual(await (await get('/api/preferences', 'staff')).json(), { appearance: 'light', favoriteIds: [] });
+  assert.equal((await savePreferences({ action: 'favorite', appId: restricted.id, saved: true })).status, 404);
+  assert.deepEqual(await (await savePreferences({ action: 'favorite', appId: restricted.id, saved: true }, { token: 'delegate' })).json(), {
+    appearance: 'system', favoriteIds: [restricted.id],
+  });
   assert.equal((await (await get('/api/apps', 'delegate')).json())[0].visibility, 'admins');
   assert.equal(directory.db.prepare('SELECT count(*) AS count FROM apps JOIN revisions ON revisions.id = apps.active_revision').get().count, 0);
   const hidden = await (await post('unpublish', { id: restricted.id, version: restricted.version })).json();
@@ -153,6 +189,7 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await post('unpublish', { id: restored.id, version: restored.version }, { token: 'delegate' })).status, 403);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
+  assert.deepEqual(await (await get('/api/preferences', 'delegate')).json(), { appearance: 'system', favoriteIds: [] });
 });
 
 test('existing version 1 app snapshots remain available to staff after migration', async () => {
@@ -161,10 +198,10 @@ test('existing version 1 app snapshots remain available to staff after migration
   let directory = openDirectory(file);
   try {
     const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
-    directory.db.exec('DROP TABLE categories; ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
+    directory.db.exec('DROP TABLE user_preferences; DROP TABLE categories; ALTER TABLE apps DROP COLUMN admin_revision; PRAGMA user_version = 1;');
     directory.close();
     directory = openDirectory(file);
-    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 3);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 4);
     assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');

@@ -38,27 +38,29 @@ function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem('car-dash-' + key)) ?? fallback; }
   catch { return fallback; }
 }
-function store(key, value) {
-  try {
-    localStorage.setItem('car-dash-' + key, JSON.stringify(value));
-    return true;
-  } catch { return false; }
-}
-
 const prefersDark = matchMedia('(prefers-color-scheme: dark)');
 const theme = $('#theme');
-theme.value = read('theme', 'system');
+const preferenceStatus = $('#preference-status');
+let preferencesReady = false;
+let savedAppearance = 'system';
+let favoriteIds = new Set();
+const savingFavorites = new Set();
+let preferenceQueue = Promise.resolve();
 function renderTheme() {
   document.documentElement.dataset.theme = theme.value === 'system' ? (prefersDark.matches ? 'dark' : 'light') : theme.value;
 }
-theme.addEventListener('change', () => {
-  store('theme', theme.value);
+theme.addEventListener('change', async () => {
+  theme.disabled = true;
   renderTheme();
+  await savePreference({ action: 'appearance', appearance: theme.value });
+  theme.value = savedAppearance;
+  renderTheme();
+  theme.disabled = false;
+  if (!$('#browse').hidden) renderCards();
 });
 prefersDark.addEventListener('change', renderTheme);
 renderTheme();
 
-const favoriteUrls = new Set(read('favorites', []));
 const appNameOrder = new Intl.Collator('en-CA', { numeric: true, sensitivity: 'base' });
 let categories = new Map();
 let published = [];
@@ -104,21 +106,31 @@ function card(app, preview = false) {
   top.append(mark, title);
   tile.append(top);
   if (!preview) {
-    tile.dataset.appUrl = app.url;
+    tile.dataset.appId = app.id;
     const favorite = make('button', '', 'icon-button favorite');
     favorite.type = 'button';
     favorite.setAttribute('aria-label', 'Save ' + app.title);
-    favorite.setAttribute('aria-pressed', String(favoriteUrls.has(app.url)));
+    favorite.setAttribute('aria-pressed', String(favoriteIds.has(app.id)));
+    favorite.disabled = !preferencesReady || savingFavorites.has(app.id);
     favorite.append(draw('star'));
-    favorite.addEventListener('click', () => {
+    favorite.addEventListener('click', async () => {
       const neighbour = tile.nextElementSibling ?? tile.previousElementSibling;
-      const focusUrl = view === 'saved' ? neighbour?.dataset.appUrl : app.url;
-      if (favoriteUrls.has(app.url)) favoriteUrls.delete(app.url);
-      else favoriteUrls.add(app.url);
-      store('favorites', [...favoriteUrls]);
+      const originalView = view;
+      const saved = !favoriteIds.has(app.id);
+      const hadFocus = document.activeElement === favorite;
+      savingFavorites.add(app.id);
+      favorite.disabled = true;
+      const updated = await savePreference({ action: 'favorite', appId: app.id, saved });
+      savingFavorites.delete(app.id);
+      if ($('#browse').hidden) return;
+      const restoreFocus = hadFocus && view === originalView &&
+        (document.activeElement === document.body || document.activeElement === favorite);
       renderCards();
-      const matching = [...savedCards.children, ...cards.children].find((item) => item.dataset.appUrl === focusUrl);
-      (matching?.querySelector('.favorite') ?? search).focus();
+      if (restoreFocus) {
+        const focusId = updated && view === 'saved' ? neighbour?.dataset.appId : app.id;
+        const matching = [...savedCards.children, ...cards.children].find((item) => item.dataset.appId === focusId);
+        (matching?.querySelector('.favorite') ?? search).focus();
+      }
     });
     tile.append(favorite);
   }
@@ -173,7 +185,7 @@ function renderTagOptions(apps) {
 }
 
 function renderCards() {
-  const source = view === 'saved' ? published.filter((app) => favoriteUrls.has(app.url)) : published;
+  const source = view === 'saved' ? published.filter((app) => favoriteIds.has(app.id)) : published;
   renderTagOptions(source);
   const tag = tagFilter.value;
   const query = tagKey(search.value.trim()).split(/\s+/);
@@ -188,7 +200,7 @@ function renderCards() {
   const saved = [];
   const other = [];
   for (const app of visible) {
-    const section = view === 'directory' && favoriteUrls.has(app.url) ? saved : other;
+    const section = view === 'directory' && favoriteIds.has(app.id) ? saved : other;
     section.push(card(app));
   }
   savedCards.replaceChildren(...saved);
@@ -198,7 +210,7 @@ function renderCards() {
   $('#other-title').hidden = !saved.length;
   $('#result-count').textContent = visible.length + (visible.length === 1 ? ' app' : ' apps');
   empty.hidden = visible.length > 0;
-  empty.textContent = directoryMessage || (view === 'saved' && !favoriteUrls.size
+  empty.textContent = directoryMessage || (view === 'saved' && !favoriteIds.size
     ? 'Save apps with the star on each card to see them here.'
     : published.length ? 'No apps match. Try a different search or filter.' : 'The directory has no published apps yet.');
 }
@@ -289,6 +301,62 @@ async function api(path, body) {
     throw new Error(result.error || 'Could not reach the dashboard. Reload if your session has expired.');
   }
   return result;
+}
+
+function applyPreferences(settings) {
+  savedAppearance = settings?.appearance ?? 'system';
+  favoriteIds = new Set(settings?.favoriteIds ?? []);
+  theme.value = savedAppearance;
+  renderTheme();
+}
+
+function savePreference(update) {
+  const result = preferenceQueue.then(async () => {
+    preferenceStatus.textContent = '';
+    try {
+      applyPreferences(await api('preferences', update));
+      return true;
+    } catch (error) {
+      preferenceStatus.textContent = error.message;
+      return false;
+    }
+  });
+  preferenceQueue = result;
+  return result;
+}
+
+async function loadPreferences() {
+  try {
+    let settings = await api('preferences');
+    if (!settings) {
+      const oldMode = read('theme', null);
+      const oldFavorites = read('favorites', null);
+      const appearance = ['system', 'light', 'dark'].includes(oldMode) ? oldMode : null;
+      const favoriteUrls = Array.isArray(oldFavorites) ? [...new Set(oldFavorites.filter((value) => {
+        if (typeof value !== 'string' || value.length > 2048) return false;
+        const url = URL.parse(value);
+        return url?.protocol === 'https:' && !url.username && !url.password && !url.port &&
+          url.hostname.includes('.') && url.href.length <= 2048;
+      }))].slice(0, 500) : null;
+      if (appearance || favoriteUrls) {
+        settings = await api('preferences', { action: 'import', appearance, favoriteUrls });
+      }
+    }
+    applyPreferences(settings);
+    if (settings) {
+      try {
+        localStorage.removeItem('car-dash-theme');
+        localStorage.removeItem('car-dash-favorites');
+      } catch {
+        // Browser storage is optional after the server has settings.
+      }
+    }
+    preferencesReady = true;
+    theme.disabled = false;
+  } catch {
+    preferenceStatus.textContent = 'Could not load your saved apps and appearance. Reload to try again.';
+  }
+  if (!$('#browse').hidden) renderCards();
 }
 
 async function loadDirectory() {
@@ -689,6 +757,7 @@ renderDraft();
 show('directory');
 Promise.all([
   loadDirectory(),
+  loadPreferences(),
   api('session').then(({ email, admin }) => {
     currentEmail = email;
     $('[data-admin]').hidden = !admin;
