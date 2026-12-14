@@ -22,11 +22,7 @@
         <button id="nav-shortcuts" type="button"><span data-icon="link"></span>My shortcuts</button>
       </div>
       <div class="nav-group" data-admin hidden>
-        <p>Administration</p>
-        <button data-view="manage" data-nav><span data-icon="grid"></span>Manage apps</button>
-        <button data-view="categories" data-nav><span data-icon="categories"></span>Manage categories</button>
-        <button data-view="add" data-nav><span data-icon="plus"></span>Add an app</button>
-        <button data-view="access" data-nav><span data-icon="users"></span>Administrator access</button>
+        <button data-view="overview" data-nav><span data-icon="grid"></span>Administration</button>
       </div>
     </nav>
   </aside>
@@ -44,6 +40,15 @@
     <main id="content" tabindex="-1">
       <p id="preference-status" class="form-status" role="status"></p>
       <p id="personal-tag-status" class="form-status" role="status"></p>
+      <nav id="admin-nav" aria-label="Administration" class="filters admin-nav" hidden>
+        <button type="button" data-view="overview" data-nav>Overview</button>
+        <button type="button" data-view="stats" data-nav>Stats</button>
+        <button type="button" data-view="user-links" data-nav>User links</button>
+        <button type="button" data-view="users" data-nav>Users</button>
+        <button type="button" data-view="manage" data-nav>Manage apps</button>
+        <button type="button" data-view="categories" data-nav>Manage categories</button>
+        <button type="button" data-view="access" data-nav>Administrator access</button>
+      </nav>
       <section id="browse">
         <div class="intro">
           <div class="intro-inner">
@@ -82,6 +87,51 @@
           <div class="cards" id="cards"></div>
         </div>
         <div class="empty" id="empty" hidden></div>
+      </section>
+      <section id="overview" hidden>
+        <h1>Administration</h1>
+        <div id="admin-metrics" class="cards admin-metrics"></div>
+        <p class="form-status" id="overview-status" role="status"></p>
+        <div class="actions overview-actions">
+          <button class="primary" type="button" data-view="add" data-nav>Add an app</button>
+          <button class="secondary" type="button" data-view="manage" data-nav>Manage published apps</button>
+        </div>
+      </section>
+      <section id="stats" hidden>
+        <h1>Link stats</h1>
+        <p class="lede">Total opens through CAR Dash since tracking began.</p>
+        <label class="admin-search">Filter link stats<input id="stats-search" type="search" autocomplete="off"></label>
+        <p class="form-status" id="stats-status" role="status"></p>
+        <div class="admin-table panel">
+          <table aria-label="Link stats">
+            <thead><tr><th scope="col">Link</th><th scope="col">Type</th><th scope="col" class="number">Clicks</th></tr></thead>
+            <tbody id="stats-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="user-links" hidden>
+        <h1>User links</h1>
+        <p class="lede">Manage private shortcuts or publish one as a shared app.</p>
+        <label class="admin-search">Find a user link<input id="user-link-search" type="search" autocomplete="off"></label>
+        <p class="form-status" id="user-link-status" role="status"></p>
+        <div class="admin-table panel">
+          <table aria-label="User links">
+            <thead><tr><th scope="col">Link</th><th scope="col" class="number">Clicks</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="user-link-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="users" hidden>
+        <h1>Users</h1>
+        <p class="lede">Accounts that have opened CAR Dash since user tracking began.</p>
+        <label class="admin-search">Find a user<input id="user-search" type="search" autocomplete="off"></label>
+        <p class="form-status" id="user-status" role="status"></p>
+        <div class="admin-table panel">
+          <table aria-label="Users and shortcut counts">
+            <thead><tr><th scope="col">Sign-in email</th><th scope="col" class="number">Custom links</th></tr></thead>
+            <tbody id="user-rows"></tbody>
+          </table>
+        </div>
       </section>
       <section id="add" hidden>
         <h1 id="editor-title">Add an app</h1>
@@ -179,10 +229,33 @@
           </div>
         </div>
       </section>
+      <dialog id="admin-link-dialog" class="edit-dialog" aria-labelledby="admin-link-title">
+        <form id="admin-link-form">
+          <h2 id="admin-link-title"></h2>
+          <p id="admin-link-help" class="lede"></p>
+          <div id="admin-link-fields" class="admin-fields">
+            <label for="admin-link-name">Name</label>
+            <input id="admin-link-name" maxlength="80">
+            <label for="admin-link-url">Web address</label>
+            <input id="admin-link-url" type="url" maxlength="2048" spellcheck="false">
+          </div>
+          <div id="admin-link-publish" class="admin-fields" hidden>
+            <label for="admin-link-category">Category</label>
+            <select id="admin-link-category"></select>
+            <label for="admin-link-description">Description (optional)</label>
+            <textarea id="admin-link-description" maxlength="180" rows="2"></textarea>
+          </div>
+          <p id="admin-link-error" class="form-status" role="alert"></p>
+          <div class="actions">
+            <button id="cancel-admin-link" class="secondary" type="button">Cancel</button>
+            <button id="save-admin-link" class="primary" type="submit"></button>
+          </div>
+        </form>
+      </dialog>
       <dialog id="shortcut-dialog" class="edit-dialog" aria-labelledby="shortcut-dialog-title">
         <form id="shortcut-form">
           <h2 id="shortcut-dialog-title"></h2>
-          <p id="shortcut-help" class="lede">Only you can see your shortcuts.</p>
+          <p id="shortcut-help" class="lede">Your shortcuts appear in your directory. Administrators can manage shortcut entries.</p>
           <div id="shortcut-fields">
             <label for="shortcut-name">Name</label>
             <input id="shortcut-name" required maxlength="80" autocomplete="off">
