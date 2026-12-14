@@ -6,6 +6,8 @@ A shared app directory for staff who sign in through Cloudflare Access. Search b
 
 Staff can use **My shortcuts** in the app directory to add private web links. Shortcuts follow each signed-in user across browsers and appear in directory search.
 
+**Administration** includes link stats, user shortcuts, and user counts. Stats count opens through CAR Dash from the start of tracking and store totals per link. User links lists titles and URLs for maintenance. The Users tab shows sign-in emails and shortcut counts for accounts CAR Dash has seen since tracking began. These screens do not show which shortcut belongs to a specific user. Promoting a shortcut publishes it for all signed-in staff in the chosen category, transfers its click total, and removes the original shortcut in the same operation.
+
 In **Add an app**, paste the URL staff should open. **Find app details** looks for page metadata and a declared icon or favicon. Public HTTPS pages on IPv4 are supported. For sign-in pages or missing metadata, choose **Enter details manually**, edit the card, and optionally upload a raster logo. Choose **All signed-in staff** or **Admins only** for directory visibility. **Save draft** keeps the currently published card and its visibility intact. **Publish** applies the saved audience, and **Unpublish** hides the card while keeping its draft and publication history. Linked tools enforce their own access rules.
 
 **Administrator access** grants and revokes rights by the email in the user's Cloudflare Access assertion. The initial admin comes from the runtime variable ADMIN_EMAIL and is managed in Coolify. The dashboard records grants, revocations, saves and publications in SQLite.

@@ -74,7 +74,11 @@ const savedCards = $('#saved-cards');
 const empty = $('#empty');
 let personalTags;
 const filterButtons = [];
-const viewLabels = { directory: 'App directory', saved: 'Saved apps', add: 'Add an app', access: 'Administrator access', manage: 'Manage apps', categories: 'Manage categories' };
+const viewLabels = {
+  directory: 'App directory', saved: 'Saved apps', overview: 'Administration', stats: 'Link stats',
+  'user-links': 'User links', users: 'Users', add: 'Add an app', access: 'Administrator access',
+  manage: 'Manage apps', categories: 'Manage categories',
+};
 
 function card(app, preview = false) {
   const tile = make('article', '', 'card');
@@ -95,7 +99,7 @@ function card(app, preview = false) {
   if (preview) heading.textContent = app.title || 'App name';
   else {
     const launch = make('a', app.title, 'launch');
-    launch.href = app.url;
+    launch.href = '/launch/app/' + app.id;
     launch.target = '_blank';
     launch.rel = 'noopener noreferrer';
     launch.append(make('span', ' (opens in a new tab)', 'sr-only'));
@@ -278,7 +282,7 @@ function shortcutCard(shortcut) {
   mark.append(draw('link'));
   const heading = make('h3');
   const launch = make('a', shortcut.title, 'launch');
-  launch.href = shortcut.url;
+  launch.href = '/launch/shortcut/' + shortcut.id;
   launch.target = '_blank';
   launch.rel = 'noopener noreferrer';
   launch.append(make('span', ' (opens in a new tab)', 'sr-only'));
@@ -467,6 +471,11 @@ function show(next, focus = false) {
   view = next;
   const browse = view === 'directory' || view === 'saved';
   $('#browse').hidden = !browse;
+  $('#admin-nav').hidden = browse;
+  $('#overview').hidden = view !== 'overview';
+  $('#stats').hidden = view !== 'stats';
+  $('#user-links').hidden = view !== 'user-links';
+  $('#users').hidden = view !== 'users';
   $('#add').hidden = view !== 'add';
   $('#access').hidden = view !== 'access';
   $('#manage').hidden = view !== 'manage';
@@ -474,9 +483,13 @@ function show(next, focus = false) {
   if (view === 'manage') loadManagedApps();
   if (view === 'categories') loadManagedCategories();
   if (view === 'access') loadAdmins();
+  if (view === 'overview' || view === 'stats') loadLinkStats(view);
+  if (view === 'user-links') loadUserLinks();
+  if (view === 'users') loadUsers();
   $('#breadcrumb').textContent = viewLabels[view];
   document.querySelectorAll('[data-nav]').forEach((button) => {
-    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    const adminRoot = button.dataset.view === 'overview' && button.closest('[data-admin]');
+    if (button.dataset.view === view || (adminRoot && !browse)) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
   if (browse) {
@@ -920,6 +933,194 @@ $('#category-form').addEventListener('submit', async (event) => {
 });
 
 const adminStatus = $('#admin-status');
+
+const countFormat = new Intl.NumberFormat('en-CA');
+const linkTypes = { staff: 'Staff app', admins: 'Admins only', unpublished: 'Unpublished app' };
+let adminStats = [];
+let managedShortcuts = [];
+let knownUsers = [];
+const byClicks = (first, second) => second.clicks - first.clicks || appNameOrder.compare(first.title, second.title);
+const linkMatches = (link, input) => tagKey(link.title + ' ' + link.url).includes(tagKey(input.value.trim()));
+
+function linkCell(link) {
+  const cell = make('td');
+  cell.append(make('strong', link.title || 'Untitled app'), make('small', link.url));
+  return cell;
+}
+
+function tableRows(target, rows, columns, emptyLabel) {
+  if (!rows.length) {
+    const row = make('tr');
+    const cell = make('td', emptyLabel);
+    cell.colSpan = columns;
+    row.append(cell);
+    rows.push(row);
+  }
+  target.replaceChildren(...rows);
+}
+
+function renderLinkStats() {
+  const rows = adminStats.filter((link) => linkMatches(link, $('#stats-search'))).map((link) => {
+    const row = make('tr');
+    row.append(linkCell(link), make('td', linkTypes[link.visibility] ?? 'Private shortcut'),
+      make('td', countFormat.format(link.clicks), 'number'));
+    return row;
+  });
+  tableRows($('#stats-rows'), rows, 3, 'No links match.');
+}
+
+async function loadLinkStats(section) {
+  const status = $('#' + section + '-status');
+  status.textContent = 'Loading link stats…';
+  try {
+    const { apps, shortcuts } = await api('admin/stats');
+    adminStats = [...apps, ...shortcuts].sort(byClicks);
+    if (section === 'stats') renderLinkStats();
+    else {
+      const metrics = [
+        ['Published apps', apps.filter((app) => app.visibility !== 'unpublished').length],
+        ['Private shortcuts', shortcuts.length],
+        ['Tracked clicks', adminStats.reduce((sum, link) => sum + link.clicks, 0)],
+      ];
+      $('#admin-metrics').replaceChildren(...metrics.map(([label, total]) => {
+        const metric = make('dl', '', 'panel');
+        metric.append(make('dt', label), make('dd', countFormat.format(total)));
+        return metric;
+      }));
+    }
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function renderUserLinks() {
+  const rows = managedShortcuts.filter((link) => linkMatches(link, $('#user-link-search'))).map((link) => {
+    const row = make('tr');
+    const controls = make('td');
+    const actions = make('div', '', 'admin-row-actions');
+    for (const [action, label] of [['edit', 'Edit'], ['promote', 'Promote'], ['remove', 'Remove']]) {
+      const button = make('button', label, 'secondary');
+      button.type = 'button';
+      button.dataset.linkAction = action;
+      button.setAttribute('aria-label', label + ' ' + link.title);
+      button.addEventListener('click', () => openAdminLink(action, link));
+      actions.append(button);
+    }
+    controls.append(actions);
+    row.dataset.managedLinkId = link.id;
+    row.append(linkCell(link), make('td', countFormat.format(link.clicks), 'number'), controls);
+    return row;
+  });
+  tableRows($('#user-link-rows'), rows, 3, 'No private shortcuts match.');
+}
+
+function applyUserLinks(links) {
+  managedShortcuts = links.sort((first, second) => appNameOrder.compare(first.title, second.title));
+  renderUserLinks();
+}
+
+async function loadUserLinks() {
+  const status = $('#user-link-status');
+  status.textContent = 'Loading shortcuts…';
+  try {
+    applyUserLinks(await api('admin/shortcuts'));
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function renderUsers() {
+  const query = $('#user-search').value.trim().toLowerCase();
+  const rows = knownUsers.filter((user) => user.email.includes(query)).map((user) => {
+    const row = make('tr');
+    row.append(make('td', user.email), make('td', countFormat.format(user.shortcutCount), 'number'));
+    return row;
+  });
+  tableRows($('#user-rows'), rows, 2, 'No users match.');
+}
+
+async function loadUsers() {
+  const status = $('#user-status');
+  status.textContent = 'Loading users…';
+  try {
+    knownUsers = await api('admin/users');
+    renderUsers();
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+$('#stats-search').addEventListener('input', renderLinkStats);
+$('#user-link-search').addEventListener('input', renderUserLinks);
+$('#user-search').addEventListener('input', renderUsers);
+
+const adminLinkDialog = $('#admin-link-dialog');
+const adminLinkName = $('#admin-link-name');
+const adminLinkUrl = $('#admin-link-url');
+const adminLinkCategory = $('#admin-link-category');
+const adminLinkDescription = $('#admin-link-description');
+const adminLinkError = $('#admin-link-error');
+const saveAdminLink = $('#save-admin-link');
+const cancelAdminLink = $('#cancel-admin-link');
+let adminLinkEdit;
+
+function openAdminLink(action, link) {
+  adminLinkEdit = { action, id: link.id, version: link.version };
+  const removing = action === 'remove';
+  const publishing = action === 'promote';
+  $('#admin-link-title').textContent = removing ? 'Remove private shortcut' : publishing ? 'Promote to shared app' : 'Edit private shortcut';
+  $('#admin-link-help').textContent = removing
+    ? 'Remove “' + link.title + '” from its owner’s directory?'
+    : publishing ? 'This replaces the private shortcut with an app visible to all signed-in staff and carries over its clicks. Review the address before publishing.'
+      : 'Changes apply to this shortcut in its owner’s directory.';
+  $('#admin-link-fields').hidden = removing;
+  $('#admin-link-publish').hidden = !publishing;
+  adminLinkName.required = adminLinkUrl.required = !removing;
+  adminLinkCategory.required = publishing;
+  adminLinkName.value = removing ? '' : link.title;
+  adminLinkUrl.value = removing ? '' : link.url;
+  adminLinkDescription.value = '';
+  adminLinkCategory.replaceChildren(new Option('Choose a category', ''), ...Array.from(categories, ([id, name]) => new Option(name, id)));
+  adminLinkError.textContent = '';
+  saveAdminLink.textContent = removing ? 'Remove shortcut' : publishing ? 'Publish for all staff' : 'Save changes';
+  adminLinkDialog.showModal();
+  (removing ? cancelAdminLink : adminLinkName).focus();
+}
+
+cancelAdminLink.addEventListener('click', () => adminLinkDialog.close());
+adminLinkDialog.addEventListener('cancel', (event) => {
+  if (saveAdminLink.disabled) event.preventDefault();
+});
+$('#admin-link-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (saveAdminLink.disabled) return;
+  const { action, id } = adminLinkEdit;
+  const fields = { title: adminLinkName.value, url: adminLinkUrl.value };
+  if (action === 'promote') Object.assign(fields, {
+    category: adminLinkCategory.value, description: adminLinkDescription.value,
+  });
+  saveAdminLink.disabled = cancelAdminLink.disabled = true;
+  adminLinkError.textContent = '';
+  try {
+    const result = await api('admin/shortcuts', { ...adminLinkEdit, ...fields });
+    applyUserLinks(result.shortcuts);
+    adminLinkDialog.close();
+    const editedRow = [...$('#user-link-rows').children].find((row) => row.dataset.managedLinkId === id);
+    (editedRow?.querySelector('button') ?? $('#user-link-search')).focus();
+    $('#user-link-status').textContent = action === 'promote'
+      ? 'Published for all staff.' : action === 'remove' ? 'Shortcut removed.' : 'Shortcut updated.';
+    loadShortcuts();
+    if (action === 'promote') loadDirectory();
+  } catch (error) {
+    adminLinkError.textContent = error.message;
+  } finally {
+    saveAdminLink.disabled = cancelAdminLink.disabled = false;
+  }
+});
+
 function renderAdmins(admins) {
   const list = $('#admins');
   list.replaceChildren();

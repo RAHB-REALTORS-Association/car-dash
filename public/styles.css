@@ -105,7 +105,24 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
 .directory-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 25px 0 17px; }
 .filters { display: flex; flex-wrap: wrap; gap: 7px; }
 .filters button { min-height: 40px; border-radius: 999px; padding: 6px 13px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .86rem; font-weight: 600; }
-.filters button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.filters button[aria-pressed="true"], .filters button[aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.admin-nav { margin-bottom: 25px; }
+.admin-metrics { margin-top: 20px; }
+.admin-metrics dt { color: var(--muted); }
+.admin-metrics dd { margin: 6px 0 0; font-size: 1.65rem; font-weight: 700; }
+.overview-actions { justify-content: start; flex-wrap: wrap; }
+.admin-search { display: grid; gap: 5px; max-width: 320px; margin-bottom: 14px; }
+.admin-table { overflow: auto; }
+.admin-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-table th, .admin-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.admin-table td:first-child { overflow-wrap: anywhere; }
+.admin-table tr:last-child td { border-bottom: 0; }
+.admin-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-table small { color: var(--muted); display: block; }
+.admin-row-actions { display: flex; flex-wrap: wrap; gap: 4px; min-width: 165px; }
+.admin-row-actions button { min-height: 36px; padding: 4px 8px; }
+.admin-fields label { display: block; margin: 10px 0 4px; font-weight: 650; }
+.admin-fields input, .admin-fields select, .admin-fields textarea { width: 100%; }
 #result-count, .lede, .form-status { color: var(--muted); }
 .tag-control { min-width: 8rem; max-width: 100%; }
 .tag-control select { min-height: 40px; max-width: 100%; font-size: .86rem; }

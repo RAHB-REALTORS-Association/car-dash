@@ -124,6 +124,9 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const savePreferences = (body, options) => savePersonal('preferences', body, options);
   const saveTags = (appId, tags, options) => savePersonal('personal-tags', { appId, tags }, options);
   const saveShortcut = (input, options) => savePersonal('shortcuts', input, options);
+  const launch = (kind, id, token, headers = {}) => fetch(base + '/launch/' + kind + '/' + id, {
+    redirect: 'manual', headers: { 'CF-Access-Jwt-Assertion': token, ...headers },
+  });
 
   assert.equal((await get('/healthz')).status, 200);
   assert.equal((await get('/')).status, 401);
@@ -150,6 +153,19 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal((await saveShortcut(edit)).status, 409);
   assert.equal((await saveShortcut({ ...originalShortcut, action: 'remove' })).status, 409);
   assert.deepEqual(await (await get('/api/shortcuts', 'staff')).json(), [editedShortcut]);
+  assert.equal((await get('/api/session', 'staff')).status, 200);
+  assert.equal((await launch('shortcut', editedShortcut.id, 'bootstrap')).status, 404);
+  const shortcutLaunch = await launch('shortcut', editedShortcut.id, 'staff');
+  assert.equal(shortcutLaunch.status, 302);
+  assert.equal(shortcutLaunch.headers.get('location'), editedShortcut.url);
+  assert.equal((await launch('shortcut', editedShortcut.id, 'staff', { 'Sec-Purpose': 'prefetch' })).status, 302);
+  for (const path of ['stats', 'shortcuts', 'users']) {
+    assert.equal((await get('/api/admin/' + path, 'staff')).status, 403);
+  }
+  assert.deepEqual(await (await get('/api/admin/shortcuts', 'bootstrap')).json(), [{ ...editedShortcut, clicks: 1 }]);
+  assert.deepEqual(await (await get('/api/admin/users', 'bootstrap')).json(), [
+    { email: 'employee@example.com', shortcutCount: 1 },
+  ]);
   assert.equal((await get('/', 'delegate')).status, 200);
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.equal((await get('/api/admin/apps', 'delegate')).status, 403);
@@ -179,6 +195,9 @@ test('routes enforce access and persist drafts, publications and delegated admin
   const publish = await post('apps', { ...draft, mode: 'publish' }, { token: 'delegate' });
   assert.equal(publish.status, 200);
   const published = await publish.json();
+  const openedApp = await launch('app', published.id, 'staff');
+  assert.equal(openedApp.status, 302);
+  assert.equal(openedApp.headers.get('location'), card.url);
   assert.equal((await saveTags(published.id, ['Private'], { source: 'https://other.example.com' })).status, 403);
   assert.equal((await saveTags(published.id, ['No, commas'])).status, 400);
   const privateTags = [{ appId: published.id, tags: ['Daily Work'] }];
@@ -249,6 +268,9 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.equal(restrictedDraft.publishedVisibility, 'staff');
   assert.equal((await (await get('/api/apps', 'staff')).json())[0].title, 'Updated draft');
   const restricted = await (await post('apps', { ...restrictedDraft, mode: 'publish' })).json();
+  assert.equal((await launch('app', restricted.id, 'staff')).status, 404);
+  assert.equal((await launch('app', restricted.id, 'delegate')).status, 302);
+  assert.equal((await get('/api/admin/stats', 'bootstrap').then((response) => response.json())).apps[0].clicks, 2);
   assert.equal(restricted.publishedVisibility, 'admins');
   assert.deepEqual(await (await get('/api/apps', 'staff')).json(), []);
   assert.deepEqual(await (await get('/api/preferences', 'staff')).json(), { appearance: 'light', favoriteIds: [] });
@@ -272,7 +294,29 @@ test('routes enforce access and persist drafts, publications and delegated admin
   assert.deepEqual(await (await get('/api/apps', 'delegate')).json(), []);
   assert.deepEqual(await (await get('/api/preferences', 'delegate')).json(), { appearance: 'system', favoriteIds: [] });
   assert.deepEqual(await (await get('/api/personal-tags', 'delegate')).json(), []);
-  assert.deepEqual(await (await saveShortcut({ ...editedShortcut, action: 'remove' })).json(), []);
+  const manage = (fields, options) => post('shortcuts', { ...editedShortcut, ...fields }, options);
+  const adminEdit = { action: 'edit', title: 'Staff reports', url: 'https://reports.example.com/weekly' };
+  assert.equal((await manage(adminEdit, { token: 'staff' })).status, 403);
+  assert.equal((await manage(adminEdit, { source: 'https://other.example.com' })).status, 403);
+  const { shortcuts: [managed] } = await (await manage(adminEdit)).json();
+  assert.deepEqual(managed, { id: editedShortcut.id, title: adminEdit.title, url: adminEdit.url, clicks: 1, version: 3 });
+  const promotion = { ...managed, action: 'promote', category: 'operations' };
+  assert.equal((await manage({ ...promotion, version: 2 })).status, 409);
+  assert.equal((await manage({ ...promotion, category: 'invalid' })).status, 400);
+  assert.equal((await manage({ ...promotion, url: card.url })).status, 409);
+  assert.equal((await (await get('/api/shortcuts', 'staff')).json())[0].id, managed.id);
+  const promoted = await (await manage(promotion)).json();
+  assert.deepEqual(promoted.shortcuts, []);
+  assert.deepEqual(await (await get('/api/shortcuts', 'staff')).json(), []);
+  assert.equal((await launch('shortcut', managed.id, 'staff')).status, 404);
+  assert.equal((await launch('app', promoted.appId, 'staff')).headers.get('location'), adminEdit.url);
+  const stats = await (await get('/api/admin/stats', 'bootstrap')).json();
+  assert.deepEqual(stats.apps.find(({ id }) => id === promoted.appId), {
+    id: promoted.appId, title: adminEdit.title, url: adminEdit.url, clicks: 2, visibility: 'staff',
+  });
+  assert.equal((await (await get('/api/admin/users', 'bootstrap')).json()).find((user) => user.email === 'employee@example.com').shortcutCount, 0);
+  const [temporary] = await (await saveShortcut({ action: 'create', title: 'Remove me', url: 'https://example.com/' })).json();
+  assert.equal((await manage({ ...temporary, action: 'remove' })).status, 200);
   assert.deepEqual(await (await get('/api/shortcuts', 'staff')).json(), []);
 });
 
@@ -283,16 +327,18 @@ test('existing version 1 app snapshots remain available to staff after migration
   try {
     const saved = directory.saveApp(card, { mode: 'publish', actor: bootstrap });
     directory.db.exec(`
+      DROP TABLE dashboard_users;
       DROP TABLE personal_links;
       DROP TABLE personal_app_tags;
       DROP TABLE user_preferences;
       DROP TABLE categories;
       ALTER TABLE apps DROP COLUMN admin_revision;
+      ALTER TABLE apps DROP COLUMN clicks;
       PRAGMA user_version = 1;
     `);
     directory.close();
     directory = openDirectory(file);
-    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 6);
+    assert.equal(directory.db.prepare('PRAGMA user_version').get().user_version, 7);
     assert.deepEqual(directory.published(), [{ ...card, id: saved.id, visibility: 'staff', tags: [] }]);
     assert.equal(directory.listApps()[0].visibility, 'staff');
     assert.equal(directory.listApps()[0].publishedVisibility, 'staff');
