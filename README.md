@@ -46,3 +46,11 @@ Use Node.js 24. Run npm ci and npm test. To run a local origin with Access crede
 ### Staff team membership
 
 The dashboard looks up the full Cloudflare Access identity for the verified CAR Dash session. It matches Entra group Object IDs to the departments listed in `lib/teams.mjs`. Staff see their matched teams in the dashboard header. The response contains only matched team labels and CAR Dash team IDs. Unavailable identity or a non-Entra login leaves team membership unverified. Team membership reflects the groups Cloudflare captured at sign-in. [Cloudflare Access identity](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/#user-identity)
+
+## Contributing and security
+
+See the [contribution guide](.github/CONTRIBUTING.md), [code of conduct](.github/CODE_OF_CONDUCT.md), and [security policy](.github/SECURITY.md). Use issues for bugs and feature requests; report vulnerabilities privately.
+
+## License
+
+[MIT](LICENSE) © 2026 Cornerstone Association of REALTORS®. Third-party dependencies and assets retain their own licenses.
