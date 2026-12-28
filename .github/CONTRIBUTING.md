@@ -4,7 +4,7 @@ Please open an issue for a bug or proposed feature, then submit a focused pull r
 
 ## Local checks
 
-Use Node.js 24. See the [README](../README.md) for setup and configuration.
+Use Node.js 26. See the [README](../README.md) for setup and configuration.
 
 ```sh
 npm ci
