@@ -67,7 +67,7 @@ jobs:
               .status == "modified" and (
                 (.filename | IN("package.json", "package-lock.json"))
                 or (.filename == "Dockerfile" and
-                    version_only("^[+-]FROM node:24([.][0-9]+)*-alpine([0-9.]+)?(@sha256:[a-f0-9]{64})?$"; ":[^ ]+$"))
+                    version_only("^[+-]FROM node:26([.][0-9]+)*-alpine([0-9.]+)?(@sha256:[a-f0-9]{64})?$"; ":[^ ]+$"))
                 or (.filename == ".github/workflows/ci.yml" and
                     version_only("^[+-] +(- )?uses: actions/(checkout|setup-node)@[A-Za-z0-9._/-]+$"; "@[^ ]+$"))
               )

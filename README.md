@@ -41,7 +41,7 @@ Use the CLI's SQLite online backup and copy the resulting standalone backup to p
 
 ### Development
 
-Use Node.js 24. Run npm ci and npm test. To run a local origin with Access credentials, copy the configuration in .env.example and start with node --env-file=.env server.mjs. Automated tests use disposable databases and generated signing keys.
+Use Node.js 26. Run npm ci and npm test. To run a local origin with Access credentials, copy the configuration in .env.example and start with node --env-file=.env server.mjs. Automated tests use disposable databases and generated signing keys.
 
 ### Staff team membership
 
